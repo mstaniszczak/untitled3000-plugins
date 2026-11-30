@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from . import ex
+from .maps import MAX_DEPTH as MAP_DEPTH
+from .maps import MapMode, Mapping, Maps
 from .marks import (
     GLOBAL,
     LOCAL,
@@ -49,7 +51,7 @@ from .motions import (
 from .search import PatternError, all_matches, compile_pattern, search, word_pattern
 from .textobjects import OBJECTS, Span, text_object
 
-Mode = Literal["normal", "insert", "visual", "visual_line", "visual_block", "cmdline"]
+Mode = Literal["normal", "insert", "visual", "visual_line", "visual_block", "cmdline", "confirm"]
 VISUAL_MODES = ("visual", "visual_line", "visual_block")
 INDENT = "    "
 
@@ -93,6 +95,8 @@ class Effects:
     open_path: str | None = None  # :e path
     goto: tuple[str, int, int] | None = None  # (buffer key, line, column; -1: first non-blank)
     failed: bool = False  # a motion / search / mark failed: a macro stops (Vim beeps)
+    shell: ex.Shell | None = None  # a shell command to run in the background (:!, :r !)
+    window: str | None = None  # go to another tab group: next prev left right up down …
 
     def fails(self) -> bool:
         return self.failed or bool(self.message and re.match(r"E\d+", self.message))
@@ -140,16 +144,30 @@ class Registers:
         self.regs['"'] = reg
 
 
-OPERATORS = ("d", "c", "y", ">", "<", "=", "g~", "gu", "gU", "g?", "gq", "gw")
+OPERATORS = ("d", "c", "y", ">", "<", "=", "g~", "gu", "gU", "g?", "gq", "gw", "!")
+PREFIXES = frozenset(["g", "z", "Z", "<C-w>"])  # two-key commands
+# CTRL-W window commands (:help CTRL-W) → (editor commands, tab group to go to). A Vim window is
+# a tab group here; a split moves the tab into a new group (the editor shows a file once).
+WINDOW_COMMANDS: dict[str, tuple[tuple[str, ...], str | None]] = {
+    "s": (("view.split_down",), None), "S": (("view.split_down",), None),
+    "v": (("view.split_right",), None), "o": (("view.unsplit_all",), None),
+    "c": (("file.close",), None), "q": (("file.close",), None),
+    "n": (("file.new", "view.split_down"), None),
+    "w": ((), "next"), "W": ((), "prev"), "p": ((), "last"), "t": ((), "top"),
+    "b": ((), "bottom"), "h": ((), "left"), "j": ((), "down"), "k": ((), "up"),
+    "l": ((), "right"), "<Left>": ((), "left"), "<Down>": ((), "down"), "<Up>": ((), "up"),
+    "<Right>": ((), "right"),
+}  # fmt: skip
+for _k in "svowpthjklqn":  # CTRL-W CTRL-S … do the same
+    WINDOW_COMMANDS[f"<C-{_k}>"] = WINDOW_COMMANDS[_k]
 # actions: complete commands without a motion
 ACTIONS = frozenset(
     "x X D C s S Y p P J u i a I A o O ~ . v V <Del> <C-r> <C-a> <C-x> <C-e> <C-y> <C-d> "
     "<C-u> <C-f> <C-b> <PageUp> <PageDown> gp gP gJ gi gI zz zt zb z. z<CR> z- ZZ ZQ gv : "
     "& <C-o> <C-i> <Tab> g; g, R <C-v> <C-q>".split()
-)
+) | {f"<C-w>{k}" for k in WINDOW_COMMANDS}
 CHAR_ACTIONS = frozenset("rmq@")
 CHANGES = frozenset("x X D C s S p P J ~ <Del> <C-a> <C-x> gp gP gJ r o O i a I A gi gI R".split())
-PREFIXES = frozenset("gzZ")  # two-key commands
 
 
 @dataclass
@@ -231,7 +249,7 @@ def parse(keys: list[str]) -> Cmd | None:
 
 VISUAL_ACTIONS = frozenset(
     "d x X D y Y c s C S R > < ~ u U J p P o O v V = <Del> g~ gu gU g? gq gw gv : I A "
-    "<C-v> <C-q>".split()
+    "<C-v> <C-q> !".split()
 )
 
 
@@ -372,6 +390,57 @@ class Tracked:
         self.last, self.end = start, a + len(text)
 
 
+class TextBuffer:
+    """A :class:`Buffer` on a string (the vimrc runs on one: it has no editor view)."""
+
+    def __init__(self, text: str = "") -> None:
+        self.content = text
+        self.pos = 0
+
+    def line_count(self) -> int:
+        return self.content.count("\n") + 1
+
+    def line(self, n: int) -> str:
+        return self.content.split("\n")[n]
+
+    def line_start(self, n: int) -> int:
+        return sum(len(s) + 1 for s in self.content.split("\n")[:n])
+
+    def line_of(self, pos: int) -> int:
+        return self.content[:pos].count("\n")
+
+    def length(self) -> int:
+        return len(self.content)
+
+    def eol(self) -> str:
+        return "\n"
+
+    def text_range(self, a: int, b: int) -> str:
+        return self.content[a:b]
+
+    def text(self) -> str:
+        return self.content
+
+    def caret(self) -> int:
+        return self.pos
+
+    def set_caret(self, pos: int) -> None:
+        self.pos = pos
+
+    def set_selection(self, anchor: int, caret: int) -> None:
+        self.pos = caret
+
+    def set_selections(self, ranges: list[tuple[int, int]]) -> None:
+        if ranges:
+            self.pos = ranges[-1][1]
+
+    def replace(self, a: int, b: int, text: str) -> None:
+        self.content = self.content[:a] + text + self.content[b:]
+
+    def visible(self) -> tuple[int, int] | None:
+        return None
+
+
 class Shared:
     """State Vim keeps for the whole editor, not per buffer: registers, the last search and
     substitute, histories, options, the last ``f``/``t``, the search highlight."""
@@ -393,6 +462,8 @@ class Shared:
         self.recording: str | None = None  # the register a macro is being recorded into
         self.macro: list[str] = []  # the keys recorded so far
         self.last_macro: str | None = None  # for @@
+        self.last_shell: str | None = None  # the last :! command (! in the next one)
+        self.maps = Maps()  # :map, :nnoremap … and <Leader>
 
 
 def _shared(name: str) -> property:
@@ -453,6 +524,11 @@ class Engine:
         self.replace_mode = False  # R: insert mode overwrites (the editor's overtype)
         # visual block I / A / c: (lines below the first, column or -1 for the line end, pad)
         self._block_insert: tuple[list[int], int, bool] | None = None
+        self.confirm: ex.Confirm | None = None  # :s///c waiting for y / n / a / q / l
+        # mappings: keys typed that may still become a longer mapping's lhs; no-remap depth
+        self._typeahead: list[str] = []
+        self._no_maps = 0
+        self._map_depth = 0
 
     # -- positions ----------------------------------------------------------------------------
     @staticmethod
@@ -482,10 +558,11 @@ class Engine:
 
     @property
     def pending(self) -> str:
-        return "".join(self.keys)
+        return "".join(self.keys + self._typeahead)
 
     def reset(self) -> None:
         self.keys = []
+        self._typeahead = []
 
     # -- entry --------------------------------------------------------------------------------
     def feed(self, key: str, buf: Buffer) -> Effects:
@@ -508,6 +585,14 @@ class Engine:
             return self._insert_key(key, buf)
         if self.mode == "cmdline":
             return self._cmdline_key(key, buf)
+        if self.mode == "confirm":
+            return ex.confirm_key(self, key, buf)
+        if self._maps_apply():
+            return self._map_key(key, buf)
+        return self._command_key(key, buf)
+
+    def _command_key(self, key: str, buf: Buffer) -> Effects:
+        """A key of a normal or visual mode command (after mappings)."""
         if self.keys and self.in_search():
             edited = self._search_input_key(key)
             if edited is not None:
@@ -540,6 +625,128 @@ class Engine:
         if eff.highlight is None and self.hl_on and cmd.motion in ("/", "?", *SEARCH_MOTIONS):
             eff.highlight = self.search_highlights(buf)
         return eff
+
+    # -- mappings -----------------------------------------------------------------------------
+    def _maps_apply(self) -> bool:
+        if self._no_maps or self.mode not in ("normal", *VISUAL_MODES):
+            return False
+        if not any(self.shared.maps.tables.values()):
+            return False
+        return not (self.keys and (self.in_search() or self._awaits_char()))
+
+    def _awaits_char(self) -> bool:
+        """The next key is an argument (``f`` / ``r`` / ``m`` / ``"`` …, the second key of
+        ``g`` / ``z`` / ``Z``, a text object's letter): it is never mapped."""
+        ks = self.keys
+        last = ks[-1]
+        if ks == ['"'] or last in PREFIXES:
+            return True
+        if last in ("f", "F", "t", "T", "r", "m", "q", "@", "'", "`"):
+            return True
+        return last in ("i", "a") and self._map_mode() == "o"
+
+    def _map_mode(self) -> MapMode:
+        if self.mode in VISUAL_MODES:
+            return "x"
+        ks = self.keys
+        i = 2 if ks[:1] == ['"'] else 0
+        while i < len(ks) and ks[i].isdigit():
+            i += 1
+        size = 2 if i < len(ks) and ks[i] in PREFIXES else 1
+        token = "".join(ks[i : i + size])
+        return "o" if token in OPERATORS else "n"
+
+    def _map_key(self, key: str, buf: Buffer) -> Effects:
+        seq = [*self._typeahead, key]
+        kind, lhs, mapping = self.shared.maps.lookup(self._map_mode(), seq)
+        if kind == "wait":
+            self._typeahead = seq
+            return Effects()
+        self._typeahead = []
+        if kind == "none" or mapping is None:
+            effs = [self._unmapped(seq[0], buf)]  # the first key as it is, the rest again
+            effs += [self._feed(k, buf) for k in seq[1:]]
+            return _merge(effs)
+        effs = [self._run_map(lhs, mapping, buf)]
+        effs += [self._feed(k, buf) for k in seq[len(lhs) :]]
+        return _merge(effs)
+
+    def _unmapped(self, key: str, buf: Buffer) -> Effects:
+        self._no_maps += 1
+        try:
+            return self._command_key(key, buf)
+        finally:
+            self._no_maps -= 1
+
+    def _run_map(self, lhs: tuple[str, ...], mapping: Mapping, buf: Buffer) -> Effects:
+        if self._map_depth >= MAP_DEPTH:
+            self.reset()
+            return Effects(message="E223: Recursive mapping", failed=True)
+        rhs = list(mapping.rhs)
+        # :map ab abc — a rhs starting with its lhs does not map that part again
+        raw = len(lhs) if not mapping.noremap and tuple(rhs[: len(lhs)]) == lhs else 0
+        effs: list[Effects] = []
+        self._map_depth += 1
+        try:
+            for i, k in enumerate(rhs):
+                plain = mapping.noremap or i < raw
+                self._no_maps += plain
+                try:
+                    eff = self._type_key(k, buf)
+                finally:
+                    self._no_maps -= plain
+                if eff is not None:
+                    effs.append(eff)
+                    if eff.message == "E223: Recursive mapping":
+                        break
+        finally:
+            self._map_depth -= 1
+        return _merge(effs)
+
+    def _type_key(self, k: str, buf: Buffer) -> Effects | None:
+        """One key as if typed: in insert mode the engine types the text itself (the editor
+        would); otherwise the key goes to the engine (None: text was typed)."""
+        if self.mode == "insert" and k not in ("<Esc>", "<C-c>"):
+            at = buf.caret()
+            if k == "<CR>":
+                buf.replace(at, at, buf.eol())
+                buf.set_caret(at + len(buf.eol()))
+            elif k == "<BS>":
+                if at > 0:
+                    buf.replace(at - 1, at, "")
+                    buf.set_caret(at - 1)
+            elif len(k) == 1:
+                line = buf.line_of(at)
+                end = buf.line_start(line) + len(buf.line(line))
+                buf.replace(at, at + 1 if self.replace_mode and at < end else at, k)
+                buf.set_caret(at + 1)
+            return None
+        return self.feed(k, buf)
+
+    def push_no_maps(self, on: bool, *, pop: bool = False) -> None:
+        """``:normal!``: keys typed without mappings (``pop``: the end of it)."""
+        if on:
+            self._no_maps += -1 if pop else 1
+
+    def source_text(self, text: str, buf: Buffer | None = None) -> list[str]:
+        """A vimrc / ``:source``: every line is an Ex command (``"`` starts a comment line).
+        The lines that failed, with their messages."""
+        buf = buf if buf is not None else TextBuffer()
+        errors: list[str] = []
+        for n, raw in enumerate(text.splitlines(), 1):
+            line = raw.lstrip()  # trailing blanks belong to a mapping's rhs
+            if not line.strip() or line.startswith('"'):
+                continue
+            eff = ex.run(self, buf, line.lstrip(": \t"))
+            msg = eff.message or ""
+            if re.match(r"E\d+", msg) or "not supported" in msg or ":let is" in msg:
+                errors.append(f"line {n}: {line}\n    {msg}")
+            if self.mode == "confirm":
+                ex.confirm_key(self, "<Esc>", buf)
+            if self.mode != "normal":
+                self.mode, self.cmdline = "normal", ""
+            self.reset()
+        return errors
 
     # -- insert mode --------------------------------------------------------------------------
     def _insert_key(self, key: str, buf: Buffer) -> Effects:
@@ -602,6 +809,11 @@ class Engine:
             span = self._op_span(cmd, cur, buf)
             if span is None:
                 return Effects(failed=True)
+            if cmd.op == "!":  # !{motion}: the command line with the lines' range (:.,.+2!)
+                first, last = buf.line_of(span[0]), buf.line_of(max(span[0], span[1] - 1))
+                self.goto(buf, (first, cur[1] if first == cur[0] else 0))
+                rng = "." if last == first else f".,.+{last - first}"
+                return self.enter_cmdline(buf, rng + "!")
             eff = self._apply_op(cmd.op, cmd.reg, span, buf, count=1)
             if cmd.op not in ("y",):
                 self._record(cmd, keys, eff)
@@ -809,6 +1021,8 @@ class Engine:
             "Y": ("y", None),
             "S": ("c", None),
         }
+        if act.startswith("<C-w>"):
+            return self.window_command(act[len("<C-w>") :])
         if act in aliases:
             op, mot = aliases[act]
             sub = Cmd(reg=reg, count=cmd.count, op=op, motion=mot, doubled=mot is None)
@@ -1016,6 +1230,7 @@ class Engine:
         reg = body[:2] if len(body) >= 2 and body[0] == '"' else []
         keys = reg + ([*str(count)] if count else []) + body[len(reg) :]
         self._replaying = True
+        self._no_maps += 1  # the keys were recorded after mappings
         try:
             eff = Effects()
             for k in keys:
@@ -1034,6 +1249,7 @@ class Engine:
                 eff = self._leave_insert(buf)
         finally:
             self._replaying = False
+            self._no_maps -= 1
         eff.mode = None  # the mode did not change in the end
         return eff
 
@@ -1260,32 +1476,42 @@ class Engine:
         ``stop_on_failure``: a failing command ends it (macros). False when it stopped."""
         ok = True
         for k in keys:
-            if self.mode == "insert" and k not in ("<Esc>", "<C-c>"):
-                at = buf.caret()
-                if k == "<CR>":
-                    buf.replace(at, at, buf.eol())
-                    buf.set_caret(at + len(buf.eol()))
-                elif k == "<BS>":
-                    if at > 0:
-                        buf.replace(at - 1, at, "")
-                        buf.set_caret(at - 1)
-                elif len(k) == 1:
-                    line = buf.line_of(at)
-                    end = buf.line_start(line) + len(buf.line(line))
-                    buf.replace(at, at + 1 if self.replace_mode and at < end else at, k)
-                    buf.set_caret(at + 1)
+            eff = self._type_key(k, buf)
+            if eff is None:
                 continue
-            eff = self.feed(k, buf)
             if stop_on_failure and eff.fails():
                 ok = False
                 self.reset()
                 break
         if self.mode == "insert" and finish:
             self._leave_insert(buf)
+        if self.mode == "confirm" and finish:  # :normal ends a :s///c it started
+            ex.confirm_key(self, "<Esc>", buf)
         if self.mode == "cmdline":
             self.mode, self.cmdline = "normal", ""
         self.reset()
         return ok
+
+    def window_command(self, key: str) -> Effects:
+        """``CTRL-W {key}`` and ``:wincmd {key}``."""
+        found = WINDOW_COMMANDS.get(key)
+        if found is None:
+            return Effects(message=f"CTRL-W {key} is not supported", failed=True)
+        commands, where = found
+        return Effects(commands=list(commands), window=where)
+
+    def finish_shell(self, buf: Buffer, req: ex.Shell, status: int, output: str) -> Effects:
+        """A background shell command (``:!``, a filter, ``:r !``) finished: its result,
+        with the marks moving as with a typed command."""
+        tracked = Tracked(buf, self)
+        self._depth += 1
+        try:
+            eff = ex.finish_shell(self, tracked, req, status, output)
+        finally:
+            self._depth -= 1
+        if tracked.first is not None:
+            self._changed(buf, tracked)
+        return eff
 
     # -- marks and jumps ----------------------------------------------------------------------
     def set_buffer_key(self, key: str) -> None:
@@ -1558,6 +1784,8 @@ class Engine:
             return Effects()
         if act == ":":
             return self.enter_cmdline(buf)
+        if act == "!":  # filter the selected lines: :'<,'>!
+            return self.enter_cmdline(buf, "!")
         if self.mode == "visual_block":
             return self._block_action(cmd, act, buf)
         if act in ("I", "A"):  # characterwise / linewise: at the selection's start / end
@@ -1636,8 +1864,11 @@ class Engine:
                 buf.replace(a, a, eol + reg.text)
             else:
                 buf.replace(a, a, reg.text)
-            self.registers.put(None, old, linewise, "d")
-            self.goto(buf, self.pos(buf, a))
+            if act == "p":  # P keeps the register (:help v_P)
+                self.registers.put(None, old, linewise, "d")
+            # characterwise: the cursor ends on the last character put, as after p
+            end = a + len(reg.text) - 1 if not reg.linewise and reg.text else a
+            self.goto(buf, self.pos(buf, end))
             return Effects(mode="normal")
         return Effects(handled=False, message=f"{''.join(keys)!r} is not supported in visual mode")
 
@@ -1705,8 +1936,58 @@ class Engine:
             self.vanchor, self.vcursor = (top, 0), (bottom, 0)
             return self._visual(Cmd(reg=cmd.reg, count=cmd.count, action=act), [act], buf)
         if act in ("p", "P"):
-            return Effects(message="putting over a visual block is not supported yet")
+            return self._block_put(cmd, act, ranges, parts, buf)
         return Effects(handled=False, message=f"{act!r} is not supported in visual block mode")
+
+    def _block_put(
+        self, cmd: Cmd, act: str, ranges: list[tuple[int, int, int]], parts: list[str], buf: Buffer
+    ) -> Effects:
+        """``p`` / ``P`` over a visual block (``:help v_p``): the block is deleted, then
+        a one-line characterwise register goes on every line of it, a blockwise or
+        multi-line one is put as a block at its corner, a linewise one below it. ``p`` puts
+        the deleted block in the unnamed register, ``P`` keeps the register as it was."""
+        top, left = ranges[0][0], self.block()[2]
+        bottom = ranges[-1][0]
+        reg = self.registers.get(cmd.reg)
+        if not reg.text:
+            return Effects(mode="normal", message=f"register {cmd.reg or chr(34)} is empty")
+        count = cmd.count or 1
+        for _, a, b in reversed(ranges):
+            buf.replace(a, b, "")
+        if reg.linewise:
+            body = reg.text * count
+            eol = buf.eol()
+            if bottom == buf.line_count() - 1:
+                end = buf.length()
+                buf.replace(end, end, eol + (body[: -len(eol)] if body.endswith(eol) else body))
+            else:
+                at = buf.line_start(bottom + 1)
+                buf.replace(at, at, body)
+            self.goto(buf, (bottom + 1, first_nonblank(buf.line(bottom + 1))))
+        elif reg.block or "\n" in reg.text:
+            lines = reg.text.split("\n")
+            width = max(len(s) for s in lines)
+            for i, part in enumerate(lines):
+                line = top + i
+                if line >= buf.line_count():
+                    end = buf.length()
+                    buf.replace(end, end, buf.eol())
+                piece = part.ljust(width) * count
+                rest = len(buf.line(line)) > left
+                at = _pad_to(buf, line, left)
+                buf.replace(at, at, piece if rest else piece.rstrip())
+            self.goto(buf, (top, left))
+        else:
+            piece = reg.text * count
+            for line, _, _ in reversed(ranges):
+                if len(buf.line(line)) < left:
+                    continue  # a line that does not reach the block (as I does)
+                at = buf.line_start(line) + left
+                buf.replace(at, at, piece)
+            self.goto(buf, (top, left))
+        if act == "p":
+            self.registers.put(None, "\n".join(parts), False, "d", block=True)
+        return Effects(mode="normal")
 
     def _block_replicate(self, buf: Buffer, block: tuple[list[int], int, bool], text: str) -> None:
         """Visual block I / A / c: the text typed on the first line, on the other lines
@@ -1764,6 +2045,28 @@ def format_lines(lines: list[str], width: int) -> list[str]:
         else:
             para.append(text)
     flush()
+    return out
+
+
+def _merge(effs: list[Effects]) -> Effects:
+    """The effects of several keys (a mapping's rhs) as one."""
+    if not effs:
+        return Effects()
+    if len(effs) == 1:
+        return effs[0]
+    out = Effects(handled=any(e.handled for e in effs))
+    for e in effs:
+        out.commands += e.commands
+        out.mode = e.mode or out.mode
+        out.message = e.message or out.message
+        out.scroll = e.scroll or out.scroll
+        out.highlight = e.highlight if e.highlight is not None else out.highlight
+        out.show_text = e.show_text or out.show_text
+        out.open_path = e.open_path or out.open_path
+        out.goto = e.goto or out.goto
+        out.failed = out.failed or e.failed
+        out.shell = e.shell or out.shell
+        out.window = e.window or out.window
     return out
 
 

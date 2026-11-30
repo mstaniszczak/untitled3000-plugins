@@ -2,8 +2,9 @@
 
 Vim emulation for Untitled 3000: modes, motions, operators, text objects, registers, visual
 modes (characterwise, linewise, block), search, the `:` command line with Ex commands,
-marks, jumps and macros. Typing in insert mode stays the editor's own, so completion,
-auto-indent, brackets and multi-caret keep working.
+marks, jumps, macros, key mappings and a vimrc, shell filters and window commands. Typing in
+insert mode stays the editor's own, so completion, auto-indent, brackets and multi-caret keep
+working.
 
 Needs Untitled 3000 **0.2.0** or later (tested on 0.2.0 and 0.2.3).
 
@@ -15,7 +16,7 @@ Needs Untitled 3000 **0.2.0** or later (tested on 0.2.0 and 0.2.3).
   `-- VISUAL BLOCK --`, `recording @a`).
 - **Motions** (with counts): `h j k l 0 ^ $ g_ | w W b B e E ge gE gg G f F t T ; , % { }
   H M L + - _`, arrows, Home / End, `'x` and `` `x `` (marks).
-- **Operators**: `d c y > < = g~ gu gU g? gq gw` with any motion or text object. Doubling
+- **Operators**: `d c y > < = g~ gu gU g? gq gw !` with any motion or text object. Doubling
   works on lines (`dd 3>> gUU gqq`). `cw` acts as `ce`, and the exclusive-to-linewise rules
   follow Vim.
 - **Text objects**: `iw aw iW aW i( a( ib i{ a{ iB i[ a[ i< a< i" a" i' a' i` a` ip ap is as`.
@@ -26,8 +27,10 @@ Needs Untitled 3000 **0.2.0** or later (tested on 0.2.0 and 0.2.3).
 - **Visual**:
   - In visual and visual line mode: motions, `o`, and `iw` / `a(` … to extend. Commands on
     the selection: `d x y c s > < ~ u U J r p I A gq`.
-  - In visual block mode: `d x y c s r ~ u U > < J I A $A D C`, with `o` / `O` for the
+  - In visual block mode: `d x y c s r ~ u U > < J I A $A D C p P`, with `o` / `O` for the
     corners.
+  - `p` over a visual block puts a one-line text on every line of it, a block at its corner,
+    lines below it. `P` in visual mode keeps the register; `p` puts the replaced text in it.
   - `I`, `A` and `c` type on the first line and repeat the text on the other lines at
     `<Esc>`. `A` pads short lines with spaces, `I` skips lines that do not reach the block.
 - **Scrolling**: `zt zz zb`, `Ctrl-E Y D U F B`.
@@ -42,10 +45,12 @@ Needs Untitled 3000 **0.2.0** or later (tested on 0.2.0 and 0.2.3).
 - **Ex commands**:
   - Files and tabs: `:w :wa :q :wq :x :qa :wqa :e :enew :sav :bn :bp :b N :tabn :tabp`.
   - Editing: `:s (& && ~) :g :v :d :y :pu :m :t :co :> :< :j :sort [n i u !] :norm
-    :center :left :right :N`.
+    :norm! :center :left :right :N`.
+  - `:s///c` shows each match and asks `replace with … (y/n/a/q/l/^E/^Y)?`. The answers are
+    one undo step.
   - Information: `:reg :marks :jumps :changes`.
   - Marks: `:delm :k :mark`.
-  - Other: `:noh :set`, `:u :red`.
+  - Other: `:noh :set :let mapleader`, `:u :red`, `:so file` (`:so %`).
   - Any editor command by its id, e.g. `:lsp.rename`.
 - **Options** (`:set`): `ignorecase smartcase wrapscan hlsearch incsearch` (`no…`, `?`,
   `!`), `textwidth` (`:set tw=72`, used by `gq`; the default is 79).
@@ -64,14 +69,41 @@ Needs Untitled 3000 **0.2.0** or later (tested on 0.2.0 and 0.2.3).
   - Text typed in insert or replace mode is recorded. The register holds Vim notation
     (`A;<Esc>j`), so `"ap`, edit, `"ayy` works.
   - A macro stops at a failing motion or search, as in Vim, so recursive macros end.
-- One insert session, one normal command, one `:` command and one `@` macro are each one
-  undo step.
+- **Shell**:
+  - `:!cmd` shows the output: one short line in the status bar, more in a new tab.
+  - `:{range}!cmd` and `!{motion}` (`!!`, `!ap`, `V…!`) filter lines through a command, e.g.
+    `:%!sort`.
+  - `:r !cmd` puts the output below the cursor line, `:r file` a file's text.
+  - In a command, `%` is the current file and `!` the previous command.
+  - Commands run in the background, in the file's folder (else the project's), and stop
+    after 60 seconds. A filter replaces the lines only when the command succeeds and the
+    lines did not change meanwhile.
+- **Mappings**:
+  - `:map :noremap :unmap :mapclear` and the `n`, `v` / `x` and `o` forms (`:nnoremap`,
+    `:xmap`, `:ounmap` …), with `<Leader>` (`:let mapleader = ","`), `<silent>`,
+    `<nowait>`, `<unique>`, `<Nop>` and key notation (`<CR> <Esc> <C-x> <Space> <lt>`).
+  - `:map` and `:nmap x` list mappings. A key waits while a longer mapping may still
+    follow.
+  - `.` repeats what a mapping did, and macros record the keys as typed.
+- **vimrc**: the file in the `vim.vimrc` setting (default `~/.u3kvimrc`) runs at startup,
+  one Ex command per line (`"` starts a comment). Lines it cannot run, such as `syntax on`,
+  go to **Plugins: Show Log**. **Vim: Reload vimrc** runs it again.
+- **Windows** (`Ctrl-W`): a Vim window is a tab group here.
+  - `Ctrl-W s` / `v` (`:sp` / `:vs`) move the tab into a new group below / on the right. The
+    editor shows a file once, so the tab moves instead of opening a second view.
+  - `Ctrl-W w W p t b h j k l` (and the arrows) go to another group. `Ctrl-W o` (`:only`)
+    merges the groups. `Ctrl-W n` (`:new`, `:vnew`) opens a new file in a new group, and
+    `Ctrl-W c` / `q` (`:close`) closes the tab. `:wincmd x` works too.
+- One insert session, one normal command, one `:` command, one `@` macro, the answers to a
+  `:s///c` and a filter are each one undo step.
 
 **Not yet**:
-- `:s///c`, `:!` and filters.
-- Putting over a visual block (`p` in visual block mode).
-- Key mappings and a vimrc.
-- `Ctrl-W` window commands.
+- Insert-mode and command-line mappings (`:imap`, `:cmap`): typing in insert mode goes to the
+  editor, so the plugin never sees it. `<expr>` mappings.
+- Vim script beyond Ex commands: variables other than `mapleader`, `if`, functions,
+  autocommands. A vimrc's `|` does not separate commands.
+- `:s///c` inside `:g`.
+- Window sizes (`Ctrl-W + - < > =`) and two views of one file.
 
 Marks do not follow edits made outside Vim commands, such as a formatter or the editor's own
 commands.
@@ -89,6 +121,7 @@ to fit.
 | **Vim: Toggle Emulation** (`vim.toggle`) | Switch the emulation off / on until restart |
 | **Vim: Show Key Log** (`vim.show_key_log`) | The last keys: editor key → Vim key → mode |
 | **Vim: Diagnose** (`vim.diagnose`) | A report for bug reports: editor version, focus, context keys, raw key log |
+| **Vim: Reload vimrc** (`vim.reload_vimrc`) | Run the vimrc again, replacing the mappings it made |
 
 ## Settings
 
@@ -104,10 +137,12 @@ In the editor's settings, under `"vim": { … }`:
 | `vim.wrapscan` | `true` | Searches wrap around the end of the file |
 | `vim.hlsearch` | `true` | Highlight every match of the last search until `:noh` |
 | `vim.incsearch` | `true` | Highlight the match while typing a pattern |
+| `vim.vimrc` | `"~/.u3kvimrc"` | A vimrc run at startup. Nothing happens if the file is missing. Point it to `~/.vimrc` to share yours |
 
 **Ctrl keys.** On Windows and Linux, Vim takes every Ctrl key except Ctrl+C V X S Z A F P N W
 Q K by default. Those keep the editor's shortcuts (copy, paste, save, …). Turn one over to
-Vim with `handle_keys`, e.g. `{"ctrl+v": true}` for visual block. On macOS, Vim's Ctrl is the
+Vim with `handle_keys`, e.g. `{"ctrl+v": true}` for visual block or `{"ctrl+w": true}` for
+the window commands. On macOS, Vim's Ctrl is the
 physical Control key and Command keeps the editor's shortcuts, so Vim takes them all.
 
 ## Install
@@ -140,7 +175,8 @@ importing `wx` or `untitled3000.ui`, so the import lint passes. It provides:
 - the context keys,
 - the plugin's status bar fields,
 - the block caret and overtype for `R`,
-- undo groups spanning an insert session,
+- undo groups spanning an insert session (and the answers to `:s///c`),
+- switching tab groups for `Ctrl-W h j k l w p …`,
 - a key guard for macOS: the physical Control key on editor versions before 0.2.3, and
   Option / AltGr letters in normal mode.
 

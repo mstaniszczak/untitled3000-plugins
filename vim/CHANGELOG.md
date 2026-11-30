@@ -4,6 +4,32 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses
 [Semantic Versioning](https://semver.org/). Releases are tagged `vim/vX.Y.Z`.
 
+## [0.2.0] - 2026-11-30
+
+### Added
+
+- **Key mappings**: `:map :noremap :unmap :mapclear` with their `n`, `v` / `x` and `o`
+  forms, `<Leader>` and `:let mapleader`, `<silent> <nowait> <unique> <Nop>`, listings.
+  `.` repeats a mapped change and macros record the typed keys.
+- **vimrc**: the `vim.vimrc` setting (default `~/.u3kvimrc`) runs at startup, and
+  **Vim: Reload vimrc** and `:source` run a file of Ex commands. Unsupported lines go to the
+  Plugins log.
+- **`:s///c`**: each match is shown and waits for `y n a q l` (`Ctrl-E` / `Ctrl-Y` scroll).
+  The answers are one undo step.
+- **Shell**: `:!cmd`, filters (`:{range}!cmd`, `!{motion}`, `!!`, `!` in visual mode),
+  `:r !cmd` and `:r file`. Commands run in the background, with `%` (the file) and `!`
+  (the previous command).
+- **Windows**: `Ctrl-W s v o w W p t b h j k l n c q`, `:split :vsplit :only :close :new
+  :vnew :wincmd` on the editor's tab groups.
+- **`p` / `P` over a visual block**: a one-line text goes on every line, a block at the
+  corner, lines below.
+- `:normal!` runs keys without mappings.
+
+### Changed
+
+- `P` in visual mode keeps the register (as in Vim), and after putting over a characterwise
+  selection the cursor ends on the last character put.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

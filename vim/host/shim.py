@@ -91,6 +91,78 @@ def frame_of(window: Any) -> Any | None:
         return None
 
 
+_LAST_GROUP: dict[int, int] = {}  # id(frame) → the tab group active before the last switch
+
+
+def focus_group(window: Any, where: str) -> bool | None:
+    """CTRL-W w / W / p / t / b / h / j / k / l: make another tab group active (its shown tab
+    gets the focus). False: there is no group there; None: no tab groups in this editor."""
+    frame = frame_of(window)
+    nb = getattr(frame, "notebook", None) if frame is not None else None
+    try:
+        gids = list(nb.group_ids())  # type: ignore[union-attr]
+        current = nb.active_group()  # type: ignore[union-attr]
+        pages = {gid: nb.group_selection(gid) for gid in gids}  # type: ignore[union-attr]
+    except Exception:
+        return None
+    gids = [g for g in gids if pages.get(g) is not None]
+    if current not in gids or len(gids) < 2:
+        return False
+    target: int | None = None
+    i = gids.index(current)
+    if where == "next":
+        target = gids[(i + 1) % len(gids)]
+    elif where == "prev":
+        target = gids[(i - 1) % len(gids)]
+    elif where == "top":
+        target = gids[0]
+    elif where == "bottom":
+        target = gids[-1]
+    elif where == "last":
+        target = _LAST_GROUP.get(id(frame))
+        if target not in gids:
+            target = None
+    else:
+        target = _nearest(pages, current, where)
+    if target is None or target == current:
+        return False
+    try:
+        nb.select_page(pages[target], focus=True)  # type: ignore[union-attr]
+    except Exception:
+        return None
+    _LAST_GROUP[id(frame)] = current
+    return True
+
+
+def _nearest(pages: dict[int, Any], current: int, where: str) -> int | None:
+    """The group nearest to the current one in a direction, by the shown tabs' screen
+    rectangles: it must lie beyond the current one's edge and overlap it across."""
+    try:
+        rects = {g: p.GetScreenRect() for g, p in pages.items()}
+    except Exception:
+        return None
+    cur = rects[current]
+    best: tuple[int, int] | None = None
+    found: int | None = None
+    for gid, r in rects.items():
+        if gid == current:
+            continue
+        if where in ("left", "right"):
+            beyond = r.x + r.width <= cur.x + 2 if where == "left" else r.x >= cur.x + cur.width - 2
+            overlap = r.y < cur.y + cur.height and cur.y < r.y + r.height
+            gap = cur.x - (r.x + r.width) if where == "left" else r.x - (cur.x + cur.width)
+            centre = abs((r.y + r.height // 2) - (cur.y + cur.height // 2))
+        else:
+            beyond = r.y + r.height <= cur.y + 2 if where == "up" else r.y >= cur.y + cur.height - 2
+            overlap = r.x < cur.x + cur.width and cur.x < r.x + r.width
+            gap = cur.y - (r.y + r.height) if where == "up" else r.y - (cur.y + cur.height)
+            centre = abs((r.x + r.width // 2) - (cur.x + cur.width // 2))
+        if beyond and overlap and (best is None or (gap, centre) < best):
+            best = (gap, centre)
+            found = gid
+    return found
+
+
 def editor_of(view: Any) -> Any | None:
     try:
         return getattr(view, "editor", None)

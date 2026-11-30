@@ -1,8 +1,8 @@
 {
   "name": "vim",
   "display_name": "Vim",
-  "version": "0.1.0",
-  "description": "Vim emulation: modes, motions, operators, text objects, registers, visual (also block) mode, search, the : command line, marks, jumps and macros.",
+  "version": "0.2.0",
+  "description": "Vim emulation: modes, motions, operators, text objects, registers, visual (also block) mode, search, the : command line, marks, jumps, macros, key mappings and a vimrc, shell filters and window commands.",
   "author": "Piotr Stankiewicz",
   "entry": "main:activate",
   "min_editor_version": "0.2.0",
@@ -29,6 +29,11 @@
         "id": "vim.diagnose",
         "title": "Vim: Diagnose",
         "description": "Open a report of the plugin's state, context keys, key bindings and status bar (for bug reports)."
+      },
+      {
+        "id": "vim.reload_vimrc",
+        "title": "Vim: Reload vimrc",
+        "description": "Run the vimrc again (setting vim.vimrc), replacing the mappings it made."
       }
     ],
     "settings": {
@@ -63,6 +68,10 @@
       "incsearch": {
         "default": true,
         "description": "Highlight the match while typing a / or ? pattern (:set is)"
+      },
+      "vimrc": {
+        "default": "~/.u3kvimrc",
+        "description": "A vimrc of Ex commands run at startup (mappings, :set, let mapleader). Missing file: nothing happens. Point it to ~/.vimrc to share yours; unsupported lines go to the Plugins log."
       }
     },
     "keymap": [

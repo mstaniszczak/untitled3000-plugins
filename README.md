@@ -15,7 +15,7 @@ with tags `<plugin>/vX.Y.Z`.
 |---|---|---|---|---|
 | **Black Formatter** | [`black_format`](black_format/README.md) | Formats Python files with the project's black: the buffer, one undo step, only changed lines | [mstaniszczak](https://github.com/mstaniszczak) | `black_format/v0.1.0` |
 | **isort** | [`isort_format`](isort_format/README.md) | Sorts the imports of Python files with the project's isort, the same way | [mstaniszczak](https://github.com/mstaniszczak) | `isort_format/v0.1.0` |
-| **Vim** | [`vim`](vim/README.md) | Vim emulation: modes, motions, operators, text objects, registers, visual block, search, Ex commands, marks, macros | [pstankiewicz](https://github.com/pstankiewicz) | `vim/v0.1.0` |
+| **Vim** | [`vim`](vim/README.md) | Vim emulation: modes, motions, operators, text objects, registers, visual block, search, Ex commands, marks, macros, mappings and a vimrc | [pstankiewicz](https://github.com/pstankiewicz) | `vim/v0.1.0` |
 
 The formatters run the **project's** tool as an external process (the project interpreter, its
 `.venv`, `PATH`, or `uvx`), so the project's tool version and configuration apply. They

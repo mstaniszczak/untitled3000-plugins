@@ -8,6 +8,7 @@ so typing goes straight to the editor (autoindent, completion, IME keep working)
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
@@ -15,13 +16,16 @@ from typing import Any
 
 from untitled3000 import api
 
+from .engine import ex
 from .engine import keys as keymod
 from .engine.core import Effects, Engine, Mode, Shared
+from .engine.maps import Maps
 from .engine.motions import first_nonblank
 from .host import shim
 from .host.adapter import ViewBuffer
 
 MAC = sys.platform == "darwin"
+SHELL_TIMEOUT = 60  # seconds a :! command may run
 
 # Ctrl keys Vim takes by default; the rest keep the editor's shortcuts (setting handle_keys).
 # On macOS Vim's Ctrl is the physical Control key (``super+…``), Command stays the editor's.
@@ -34,7 +38,10 @@ MODE_LABELS = {
     "visual": "-- VISUAL --",
     "visual_line": "-- VISUAL LINE --",
     "visual_block": "-- VISUAL BLOCK --",
+    "confirm": "CONFIRM",
 }
+# modes whose edits make one undo step: an insert session, the answers to :s///c
+GROUPED_MODES = ("insert", "confirm")
 
 
 def buffer_key(view: api.View) -> str:
@@ -174,19 +181,20 @@ class VimPlugin:
 
     def set_mode(self, view: api.View, eng: Engine, mode: Mode) -> None:
         shim.set_overtype(view, mode == "insert" and eng.replace_mode)
-        if mode == "insert" and view.id not in self.insert_group:
+        if mode in GROUPED_MODES and view.id not in self.insert_group:
             if shim.begin_undo_group(view):
                 self.insert_group.add(view.id)
-        elif mode != "insert" and view.id in self.insert_group:
+        elif mode not in GROUPED_MODES and view.id in self.insert_group:
             self.insert_group.discard(view.id)
             shim.end_undo_group(view)
         self.show_mode(view, mode)
 
     def leave_insert(self, view: api.View) -> None:
-        """Another tab got active / the plugin stops: close the insert session."""
+        """Another tab got active / the plugin stops: close the insert session (or end a
+        ``:s///c`` waiting for answers)."""
         eng = self.engines.get(view.id)
-        if eng is not None and eng.mode == "insert":
-            eng.mode = "normal"
+        if eng is not None and eng.mode in GROUPED_MODES:
+            eng.mode, eng.confirm = "normal", None
             self.set_mode(view, eng, "normal")
 
     def watch_view(self, view: api.View) -> None:
@@ -239,6 +247,67 @@ class VimPlugin:
                 self.open_path(view, window, eff.open_path)
             if eff.goto is not None:
                 self.goto(window, *eff.goto)
+        if eff.shell is not None:
+            self.run_shell(view, eng, eff.shell, window)
+        if eff.window is not None and window is not None:
+            moved = shim.focus_group(window, eff.window)
+            if moved is None:
+                window.status_message("this editor version cannot switch tab groups from Vim")
+            elif not moved:
+                window.status_message("no tab group there")
+
+    def run_shell(
+        self, view: api.View, eng: Engine, req: ex.Shell, window: api.Window | None
+    ) -> None:
+        """``:!``, filters and ``:r``: the command runs in a worker thread (in the file's
+        folder, else the project's); its result goes back to the engine."""
+        base = view.path.parent if view.path is not None else None
+        if base is None and window is not None:
+            base = window.project_root
+        cwd = str(base) if base is not None else None
+
+        def work() -> tuple[int, str]:
+            if req.command is None:  # :r file
+                target = Path(req.path or "").expanduser()
+                if not target.is_absolute() and cwd is not None:
+                    target = Path(cwd) / target
+                try:
+                    return 0, target.read_text(encoding="utf-8")
+                except OSError as e:
+                    return 1, f"E484: Can't open file {req.path} ({e.strerror})"
+            try:
+                proc = subprocess.run(
+                    req.command, shell=True, input=req.input, capture_output=True, text=True,
+                    cwd=cwd, timeout=SHELL_TIMEOUT, encoding="utf-8", errors="replace",
+                )  # fmt: skip
+            except subprocess.TimeoutExpired:
+                return 124, f"the command ran longer than {SHELL_TIMEOUT} s and was stopped"
+            # a filter's output replaces text: only stdout; elsewhere stderr is shown too
+            out = proc.stdout if req.kind != "show" else proc.stdout + proc.stderr
+            if proc.returncode and req.kind != "show":
+                out = proc.stderr or proc.stdout
+            return proc.returncode, out
+
+        def done(result: tuple[int, str]) -> None:
+            if not view.is_alive:
+                return
+            buf = ViewBuffer(view)
+            with view.edit():
+                eff = eng.finish_shell(buf, req, *result)
+            self.show_search(view, eng, eff, buf)
+            self.show_mode(view, eng.mode, pending=eng.pending, note=eff.message or "")
+            win = self.ctx.window
+            if win is not None:
+                if eff.message:
+                    win.status_message(eff.message)
+                if eff.show_text is not None:
+                    win.new_file(eff.show_text[1], title=eff.show_text[0])
+
+        def failed(exc: BaseException) -> None:
+            if window is not None:
+                window.status_message(f"E282: the command failed: {exc}")
+
+        self.ctx.run_async(work, on_done=done, on_error=failed)
 
     def goto(self, window: api.Window, key: str, line: int, col: int) -> None:
         """A mark or jump in another buffer: its tab (opened again if it is a closed file),
@@ -344,6 +413,8 @@ class VimPlugin:
     def on_settings_changed(self, e: api.Event) -> None:
         if any(k.startswith("vim.") for k in e.keys):
             self.read_settings()
+            if "vim.vimrc" in e.keys:
+                self.load_vimrc()
             for v in self._views():
                 self.show_mode(v, self.engine(v).mode)
                 self.watch_view(v)
@@ -352,8 +423,47 @@ class VimPlugin:
         window = self.ctx.window
         return window.views() if window is not None else []
 
+    # -- vimrc --------------------------------------------------------------------------------
+    def load_vimrc(self, *, announce: bool = False) -> None:
+        """Run the vimrc (setting ``vim.vimrc``) on fresh mappings, in the background."""
+        raw = str(self.ctx.settings.get_own("vimrc", "~/.u3kvimrc") or "")
+        if not raw:
+            return
+        path = Path(raw).expanduser()
+
+        def work() -> str | None:
+            try:
+                return path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                return None
+
+        def done(text: str | None) -> None:
+            if text is None:
+                if announce and self.ctx.window is not None:
+                    self.ctx.window.status_message(f"vimrc: {path} does not exist")
+                return
+            self.shared.maps = Maps()
+            errors = Engine(shared=self.shared).source_text(text)
+            for err in errors:
+                self.ctx.log.warning(f"vimrc {path}: {err}")
+            window = self.ctx.window
+            if window is None:
+                return
+            if errors:
+                window.status_message(
+                    f"vimrc: {len(errors)} line(s) not supported (Plugins: Show Log)"
+                )
+            elif announce:
+                window.status_message(f"vimrc: {path} loaded")
+
+        def failed(exc: BaseException) -> None:
+            self.ctx.log.error(f"vimrc {path}: {exc}")
+
+        self.ctx.run_async(work, on_done=done, on_error=failed)
+
     # -- lifecycle ----------------------------------------------------------------------------
     def start(self) -> None:
+        self.load_vimrc()
         self.attach_window(self.ctx.window)
         for v in self._views():
             self.engine(v)
@@ -396,6 +506,11 @@ def activate(ctx: api.PluginContext) -> None:
             plugin.show_mode(v, plugin.engine(v).mode)
         if c.window is not None:
             c.window.status_message(f"Vim {'on' if plugin.enabled else 'off'}")
+
+    @ctx.command("vim.reload_vimrc")
+    def reload_vimrc(c: api.CommandContext) -> None:
+        """Run the vimrc again (setting vim.vimrc), replacing the mappings it made."""
+        plugin.load_vimrc(announce=True)
 
     @ctx.command("vim.show_key_log")
     def show_key_log(c: api.CommandContext) -> None:
