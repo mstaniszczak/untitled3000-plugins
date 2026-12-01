@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pinout</title>
+    <link rel="stylesheet" href="pinout.css" />
+    <script type="module" src="pinout.js"></script>
+  </head>
+  <body>
+    <div class="bar">
+      <select id="board" class="grow" title="Board (a file's # board: … comment wins)"></select>
+    </div>
+    <div class="bar filters" role="group" aria-label="Show">
+      <button type="button" data-filter="all" class="on">All</button>
+      <button type="button" data-filter="used">Used here</button>
+      <button type="button" data-filter="adc">ADC</button>
+      <button type="button" data-filter="touch">Touch</button>
+      <button type="button" data-filter="safe">Safe</button>
+    </div>
+    <div id="status" class="status muted">Open a MicroPython file.</div>
+    <div id="list" tabindex="0"></div>
+  </body>
+</html>

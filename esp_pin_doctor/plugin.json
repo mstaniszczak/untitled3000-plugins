@@ -1,0 +1,61 @@
+{
+  "name": "esp_pin_doctor",
+  "display_name": "ESP Pin Doctor",
+  "version": "0.1.0",
+  "description": "Checks how MicroPython code uses the pins of an ESP32, ESP32-S2 / S3 / C3 or Raspberry Pi Pico (W): diagnostics as you type (flash pins, input-only pins driven as outputs, ADC / touch / DAC on pins without one, ADC2 with WiFi, strapping and REPL pins, clashes), a hover with what each pin can do, a pinout pane, and flashing MicroPython (esptool, or a UF2 copy for the Pico).",
+  "author": "Piotr Stankiewicz",
+  "entry": "main:activate",
+  "min_editor_version": "0.5.0",
+  "activation": [
+    "on_syntax:python"
+  ],
+  "requires": [
+    "esptool>=4.8"
+  ],
+  "env": "plugin",
+  "backends": {
+    "flasher": {
+      "module": "flasher.server",
+      "envs": [
+        "plugin"
+      ]
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "esp_pin_doctor.toggle_pinout",
+        "title": "ESP Pin Doctor: Toggle Pinout Pane",
+        "description": "Show or hide the pinout pane: every GPIO of the board with its functions and pitfalls, the pins the current file uses (click to go to the line), filters and the board picker."
+      },
+      {
+        "id": "esp_pin_doctor.choose_board",
+        "title": "ESP Pin Doctor: Choose Board…",
+        "description": "Pick the board MicroPython files are checked against (setting esp_pin_doctor.board); a file's own # board: … comment wins."
+      },
+      {
+        "id": "esp_pin_doctor.flash_firmware",
+        "title": "ESP Pin Doctor: Flash MicroPython Firmware…",
+        "description": "Write a MicroPython firmware file to the board: for the ESP32 family pick the .bin, the serial port and whether to erase the flash first (esptool, the editor's MicroPython connection is closed meanwhile); for the Pico copy a .uf2 to the RPI-RP2 drive."
+      }
+    ],
+    "panes": [
+      {
+        "id": "pinout",
+        "title": "Pinout",
+        "entry": "web/pinout.html",
+        "placement": "right"
+      }
+    ],
+    "settings": {
+      "board": {
+        "default": "esp32",
+        "description": "The board MicroPython files are checked against: esp32, esp32s2, esp32s3, esp32c3, rp2040 (Pico) or rp2040w (Pico W); a file's # board: … comment in its first 30 lines wins"
+      },
+      "baud": {
+        "default": 460800,
+        "description": "The baud rate esptool writes the firmware at (lower it, e.g. 115200, for flaky USB cables)"
+      }
+    }
+  }
+}

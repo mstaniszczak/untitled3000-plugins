@@ -1,0 +1,109 @@
+/* The pinout pane: the editor's theme variables (set on <html>). */
+:root {
+  color-scheme: light dark;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--u3k-bg, #1e1e1e);
+  color: var(--u3k-fg, #d4d4d4);
+  font-family: var(--u3k-font, system-ui, sans-serif);
+  font-size: var(--u3k-font-size, 13px);
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+button,
+select {
+  font: inherit;
+  color: var(--u3k-input-fg, var(--u3k-fg));
+  background: var(--u3k-input-bg, var(--u3k-bg));
+  border: 1px solid var(--u3k-border, #444);
+  border-radius: 3px;
+  padding: 2px 6px;
+}
+button {
+  cursor: pointer;
+}
+button.on {
+  border-color: var(--u3k-accent, #0e639c);
+  background: var(--u3k-selection, #264f78);
+}
+:focus-visible {
+  outline: 2px solid var(--u3k-accent, #0e639c);
+  outline-offset: 1px;
+}
+.bar {
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px 0;
+  flex-wrap: wrap;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.status {
+  padding: 4px 8px;
+}
+.muted {
+  opacity: 0.7;
+}
+#list {
+  flex: 1;
+  overflow: auto;
+  padding: 2px 6px 8px;
+}
+.pin {
+  border-left: 3px solid transparent;
+  padding: 3px 6px;
+  margin: 2px 0;
+  border-radius: 2px;
+}
+.pin.used {
+  background: var(--u3k-hover, rgba(128, 128, 128, 0.12));
+}
+.pin.error {
+  border-left-color: var(--u3k-error, #f14c4c);
+}
+.pin.warning {
+  border-left-color: var(--u3k-warning, #cca700);
+}
+.head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.gpio {
+  font-weight: 600;
+  min-width: 5.5em;
+}
+.tag {
+  font-size: 0.85em;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--u3k-border, #555);
+}
+.tag.error {
+  border-color: var(--u3k-error, #f14c4c);
+}
+.tag.warning {
+  border-color: var(--u3k-warning, #cca700);
+}
+.caps,
+.note {
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+.uses a {
+  color: var(--u3k-link, #3794ff);
+  cursor: pointer;
+  margin-right: 8px;
+  text-decoration: none;
+}
+.uses a:hover {
+  text-decoration: underline;
+}
