@@ -15,6 +15,9 @@ with tags `<plugin>/vX.Y.Z`.
 |---|---|---|---|---|
 | **Black Formatter** | [`black_format`](black_format/README.md) | Formats Python files with the project's black, by command or **on save**: the buffer, one undo step, only changed lines | [mstaniszczak](https://github.com/mstaniszczak) | `black_format/v0.3.0` |
 | **isort** | [`isort_format`](isort_format/README.md) | Sorts the imports of Python files with the project's isort, by command or **on save** (before black) | [mstaniszczak](https://github.com/mstaniszczak) | `isort_format/v0.3.0` |
+| **Prettier** | [`prettier_format`](prettier_format/README.md) | Formats JavaScript, TypeScript, CSS, SCSS, Less, JSON, HTML, Markdown and YAML files with the project's prettier (`node_modules/.bin`, else `PATH`; trusted folders only), by command or **on save** | ZeroJedynkowy | not released yet |
+| **PHP CS Fixer** | [`php_cs_fixer_format`](php_cs_fixer_format/README.md) | Formats PHP files with the project's php-cs-fixer (`vendor/bin`, else `PATH`; trusted folders only) and its `.php-cs-fixer.dist.php`, by command or **on save** | ZeroJedynkowy | not released yet |
+| **PHPStan** | [`phpstan_check`](phpstan_check/README.md) | Shows the findings of the project's PHPStan (`vendor/bin`, else `PATH`; trusted folders only) as diagnostics: after each save of a PHP file, or for the whole project by command | ZeroJedynkowy | not released yet |
 | **Vim** | [`vim`](vim/README.md) | Vim emulation: modes, motions, operators, text objects, registers, visual block, search, Ex commands, marks, macros, the system clipboard, surround / commentary, `:make` / `:grep` quickfix; 0.5.0 needs editor 0.5.0 (on editor 0.3.0 / 0.4.0 use 0.3.0) | [pstankiewicz](https://github.com/pstankiewicz) | `vim/v0.5.1` |
 | **SQL Client** | [`sql_client`](sql_client/README.md) | PostgreSQL, MySQL / MariaDB and SQLite from `.sql` files and consoles: a Databases tree, completion of table and column names, results below the editor (paging, CSV), a connection toolbar, read-only connections, a confirmation before risky statements, project connections only in trusted folders; the next release needs editor 0.6.0 (0.2.x: 0.5.0, 0.1.0: 0.4.0) | [mstaniszczak](https://github.com/mstaniszczak) | `sql_client/v0.3.0` |
 | **Django Map** | [`django_map`](django_map/README.md) | A map of a Django project: go to definition / hover for URL and template names, a URLs pane, model and migration diagrams (Mermaid), views using a template; reads the project with its own Python and Django (also WSL / Docker), never the database unless asked, static mode as a fallback; needs editor 0.4.0 | [mstaniszczak](https://github.com/mstaniszczak) | `django_map/v0.2.0` |
@@ -23,6 +26,7 @@ with tags `<plugin>/vX.Y.Z`.
 | **C64 Studio** | [`c64_asm`](c64_asm/README.md) | 6502 assembly and C (cc65) for the Commodore 64: colours, cycle counts, ACME / 64tass / KickAssembler / cc65 builds, run and debug in VICE (breakpoints, registers, memory), a sprite editor, `.d64` disk images; needs editor 0.5.0 | [pstankiewicz](https://github.com/pstankiewicz) | `c64_asm/v0.4.0` |
 | **Code Peek** | [`code_peek`](code_peek/README.md) | A quick look at the definition of a class, struct, enum, union, trait or interface in Python, Go, Rust, C and C++ — a pane that follows the caret, hover and F12 — from a tree-sitter index of the project; needs editor 0.5.0 | [pstankiewicz](https://github.com/pstankiewicz) | `code_peek/v0.1.1` |
 | **Settings Editor** | [`settings_editor`](settings_editor/README.md) | A tree over the editor's settings with the description of every element: the user and the project value side by side, inline editing, add / remove keys and items, search and reset, generated from the editor's own settings schema; asks for the permission to change any setting; needs editor 0.8.0 | Marcin Staniszczak | `settings_editor/v0.1.0` |
+| **Symfony Map** | [`symfony_map`](symfony_map/README.md) | A map of a Symfony project: go to definition for routes, templates, Twig functions and filters, translation keys and Stimulus controllers, hover and completion for route and template names in PHP and Twig, a Routes pane, the uses of a template, console commands, a diagram of the Doctrine entities (Mermaid); reads the source, and asks the project's `bin/console` only in a trusted folder; needs editor 0.8.2 | ZeroJedynkowy | not released yet |
 
 The formatters run the **project's** tool as an external process (the project interpreter, its
 `.venv`, `PATH`, or `uvx`), so the project's tool version and configuration apply. They
@@ -105,7 +109,7 @@ editor (Linux, Xvfb)* job runs the CAD preview's editor test with WebKitGTK (wxP
 from source, cached). Pull requests
 from first-time contributors run after a maintainer approves them in the Actions tab.
 
-- **Shared code**: the formatter plugins share the package `shared/formatkit/` (tool
+- **Shared code**: the formatter plugins (and `phpstan_check`) share the package `shared/formatkit/` (tool
   lookup, WSL, subprocess with timeout, minimal edits, the API glue). A plugin is installed
   on its own, so each one ships an identical copy as `<plugin>/formatkit/`. Edit
   `shared/formatkit/` only, then run `tools/sync_formatkit.py`. A test fails while a copy
@@ -130,6 +134,11 @@ from first-time contributors run after a maintainer approves them in the Actions
   are skipped; `U3K_TEST_MARIADB` the same for MariaDB). On CI the Linux job starts all
   three as service containers. The database
   drivers and sqlparse are dev dependencies, like the formatters' tools.
+- **Symfony map tests**: `tests/symfony_map/` — the static reading against the Symfony-shaped
+  project `tests/symfony_map/fixture_project/`, the plugin against API fakes
+  (`tests/symfony_map/fakes_sf.py`), and the live reading with a real `php` running the
+  fixture's stand-in `bin/console` (skipped without PHP);
+  `editor_tests/test_symfony_map_in_editor.py` runs the plugin in the real editor.
 - **Django map tests**: `tests/django_map/` — the pure parts, the plugin against fakes of
   API 1.2 (`tests/django_map/fakes_dj.py`), static mode, and the live backend with real
   Django (a dev dependency): the editor's own backend runner as a process against the test

@@ -1,0 +1,28 @@
+#!/usr/bin/env php
+<?php
+// Stands in for Symfony's console in the tests: answers the two questions the plugin asks
+// in the JSON shape of symfony/framework-bundle, and echoes anything else.
+$args = array_slice($argv, 1);
+$name = $args[0] ?? '';
+if (getenv('FAKE_CONSOLE_FAIL')) {
+    fwrite(STDERR, "\n  The kernel could not boot: DATABASE_URL is missing.\n");
+    exit(1);
+}
+if ($name === 'debug:router') {
+    echo "Deprecated: something old\n";
+    echo json_encode([
+        'app_home' => ['path' => '/', 'method' => 'ANY', 'defaults' => ['_controller' => 'App\\Controller\\HomeController']],
+        'blog_show' => ['path' => '/blog/{slug}', 'method' => 'GET|HEAD', 'defaults' => ['_controller' => 'App\\Controller\\BlogController::show']],
+        '_profiler' => ['path' => '/_profiler/{token}', 'method' => 'ANY', 'defaults' => ['_controller' => 'web_profiler.controller.profiler::panelAction']],
+    ]);
+    exit(0);
+}
+if ($name === 'list') {
+    echo json_encode(['commands' => [
+        ['name' => 'cache:clear', 'description' => 'Clear the cache', 'hidden' => false],
+        ['name' => 'app:import', 'description' => 'Import products', 'hidden' => false],
+        ['name' => '_complete', 'description' => 'Internal', 'hidden' => true],
+    ]]);
+    exit(0);
+}
+echo 'ran ' . implode(' ', $args) . ' in ' . basename(getcwd()) . "\n";

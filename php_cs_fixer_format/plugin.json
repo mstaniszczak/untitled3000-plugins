@@ -1,0 +1,43 @@
+{
+  "name": "php_cs_fixer_format",
+  "display_name": "PHP CS Fixer",
+  "version": "0.1.0",
+  "description": "Format PHP files with the project's php-cs-fixer (its version and .php-cs-fixer.dist.php), as one undo step that touches only the changed lines; by command or on save.",
+  "author": "ZeroJedynkowy",
+  "entry": "main:activate",
+  "min_editor_version": "0.8.2",
+  "activation": [
+    "on_syntax:php"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "php_cs_fixer_format.format_file",
+        "title": "Format with PHP CS Fixer",
+        "kind": "text",
+        "when": "syntax == 'php'",
+        "description": "Format the active PHP file with the project's php-cs-fixer (the buffer, including unsaved edits, through a temporary copy; the rules come from the project's .php-cs-fixer.php / .php-cs-fixer.dist.php). One undo step; only changed lines are replaced and the carets stay put. Runs in the background; if you type meanwhile, the result is dropped."
+      }
+    ],
+    "settings": {
+      "on_save": {
+        "default": false,
+        "description": "Format PHP files before each save. Off by default. A failure (no php-cs-fixer, a syntax error, a timeout) saves the file as it is and tells you why. Per project: \"settings\": {\"php_cs_fixer_format\": {\"on_save\": true}} in .untitled/project.json"
+      },
+      "timeout_s": {
+        "default": 10,
+        "description": "Seconds php-cs-fixer may run (PHP starts slowly on some machines); after that it is stopped and nothing changes. On save the editor's save budget (plugins.save_budget_ms, 10 s) caps it too"
+      },
+      "extra_args": {
+        "scope": "machine",
+        "default": [],
+        "description": "Extra command-line arguments for php-cs-fixer fix, e.g. [\"--rules=@Symfony\"] or [\"--config\", \"tools/.php-cs-fixer.php\"] (a list, or one string split like a shell)"
+      },
+      "tool_path": {
+        "scope": "machine",
+        "default": "",
+        "description": "The php-cs-fixer to run instead of the lookup (the project's vendor/bin or tools/php-cs-fixer/vendor/bin in a trusted folder, then PATH): a path (relative to the project), a command, or a list like [\"php\", \"php-cs-fixer.phar\"]"
+      }
+    }
+  }
+}

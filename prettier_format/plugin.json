@@ -1,0 +1,51 @@
+{
+  "name": "prettier_format",
+  "display_name": "Prettier",
+  "version": "0.1.0",
+  "description": "Format JavaScript, TypeScript, CSS, SCSS, Less, JSON, HTML, Markdown and YAML files with the project's prettier (its version and .prettierrc), as one undo step that touches only the changed lines; by command or on save.",
+  "author": "ZeroJedynkowy",
+  "entry": "main:activate",
+  "min_editor_version": "0.8.2",
+  "activation": [
+    "on_syntax:javascript",
+    "on_syntax:typescript",
+    "on_syntax:css",
+    "on_syntax:scss",
+    "on_syntax:less",
+    "on_syntax:json",
+    "on_syntax:html",
+    "on_syntax:markdown",
+    "on_syntax:yaml"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "prettier_format.format_file",
+        "title": "Format with Prettier",
+        "kind": "text",
+        "when": "syntax == 'javascript' || syntax == 'typescript' || syntax == 'css' || syntax == 'scss' || syntax == 'less' || syntax == 'json' || syntax == 'html' || syntax == 'markdown' || syntax == 'yaml'",
+        "description": "Format the active file with the project's prettier (the buffer, including unsaved edits; the parser and the configuration are found from the file's name and location). One undo step; only changed lines are replaced and the carets stay put. Runs in the background; if you type meanwhile, the result is dropped."
+      }
+    ],
+    "settings": {
+      "on_save": {
+        "default": false,
+        "description": "Format the files prettier knows before each save. Off by default. A failure (no prettier, a syntax error, a timeout) saves the file as it is and tells you why. Per project: \"settings\": {\"prettier_format\": {\"on_save\": true}} in .untitled/project.json"
+      },
+      "timeout_s": {
+        "default": 5,
+        "description": "Seconds prettier may run; after that it is stopped and nothing changes. On save the editor's save budget (plugins.save_budget_ms, 10 s) caps it too"
+      },
+      "extra_args": {
+        "scope": "machine",
+        "default": [],
+        "description": "Extra command-line arguments for prettier, e.g. [\"--plugin\", \"@prettier/plugin-php\"] (a list, or one string split like a shell)"
+      },
+      "tool_path": {
+        "scope": "machine",
+        "default": "",
+        "description": "The prettier to run instead of the lookup (the project's node_modules/.bin in a trusted folder, then PATH): a path (relative to the project), a command, or a list like [\"npx\", \"prettier\"]"
+      }
+    }
+  }
+}

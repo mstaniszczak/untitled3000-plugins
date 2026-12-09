@@ -1,0 +1,456 @@
+"""The static reading of a Symfony project: what its source says without running it.
+
+* routes — ``#[Route]`` attributes on controllers (class prefix + method), and the plain
+  entries of ``config/routes.yaml`` / ``config/routes/*.yaml`` (``path`` + ``controller``);
+* templates — the ``*.twig`` files below ``templates/``, and where a template is used;
+* console commands — ``#[AsCommand]``;
+* Doctrine entities — ``#[ORM\\Entity]`` classes, their columns and associations.
+
+Routes that only exist at run time (bundles, imported resources with prefixes, route
+loaders) are not seen: the live reading (``console.py``) has them. Pure but for reading
+files below the project folder."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import php
+
+SKIP_DIRS = frozenset({"vendor", "var", "node_modules", "public", ".git", "migrations"})
+MAX_FILE_BYTES = 1_000_000
+MAX_FILES = 5000
+TEMPLATE_DIR = "templates"
+_TEMPLATE_STRING = re.compile(r"""['"]([\w@!./\-]+\.twig)['"]""")
+
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    name: str
+    path: str
+    methods: tuple[str, ...] = ()  # empty: any
+    controller: str = ""  # "App\\Controller\\BlogController::show"
+    file: str = ""  # absolute, "" when unknown
+    line: int = 0  # 0-based
+
+    @property
+    def verbs(self) -> str:
+        return "|".join(self.methods) if self.methods else "ANY"
+
+    @property
+    def action(self) -> str:
+        """``BlogController::show``."""
+        return self.controller.rsplit("\\", 1)[-1]
+
+
+@dataclass(frozen=True, slots=True)
+class Command:
+    name: str
+    description: str = ""
+    file: str = ""
+    line: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TemplateUse:
+    file: str
+    line: int
+    where: str  # "BlogController::show" or the template that includes it
+
+
+@dataclass(frozen=True, slots=True)
+class Field:
+    name: str
+    type: str
+    primary: bool = False
+    nullable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Relation:
+    kind: str  # ManyToOne | OneToMany | OneToOne | ManyToMany
+    name: str  # the property
+    target: str  # short class name
+    owning: bool = True  # False: the inverse side (mappedBy)
+
+
+@dataclass(frozen=True, slots=True)
+class Entity:
+    name: str
+    fqcn: str
+    file: str
+    line: int
+    table: str = ""
+    fields: tuple[Field, ...] = ()
+    relations: tuple[Relation, ...] = ()
+
+
+@dataclass(slots=True)
+class Psr4:
+    """``composer.json`` autoload: namespace prefix → folders."""
+
+    roots: list[tuple[str, Path]] = field(default_factory=list)
+
+    @staticmethod
+    def read(root: Path) -> Psr4:
+        out = Psr4()
+        try:
+            data = json.loads((root / "composer.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        for section in ("autoload", "autoload-dev"):
+            mapping = (data.get(section) or {}).get("psr-4") if isinstance(data, dict) else None
+            if not isinstance(mapping, dict):
+                continue
+            for prefix, dirs in mapping.items():
+                for d in dirs if isinstance(dirs, list) else [dirs]:
+                    if isinstance(prefix, str) and isinstance(d, str):
+                        out.roots.append((prefix.strip("\\"), root / d))
+        if not out.roots:
+            out.roots.append(("App", root / "src"))
+        out.roots.sort(key=lambda r: -len(r[0]))
+        return out
+
+    def file_of(self, fqcn: str) -> Path | None:
+        """The file that declares ``fqcn`` (it must exist)."""
+        name = fqcn.strip("\\")
+        for prefix, folder in self.roots:
+            if name == prefix or name.startswith(prefix + "\\"):
+                rest = name[len(prefix) :].strip("\\").replace("\\", "/")
+                candidate = folder / f"{rest}.php"
+                if candidate.is_file():
+                    return candidate
+        return None
+
+    def source_dirs(self) -> list[Path]:
+        seen: list[Path] = []
+        for _, folder in self.roots:
+            if folder.is_dir() and not any(folder == s or s in folder.parents for s in seen):
+                seen = [s for s in seen if folder not in s.parents]
+                seen.append(folder)
+        return seen
+
+
+def is_symfony_project(root: Path) -> bool:
+    """A ``bin/console``, a ``symfony.lock`` or symfony/framework-bundle in composer.json."""
+    if (root / "bin" / "console").is_file() or (root / "symfony.lock").is_file():
+        return True
+    try:
+        data = json.loads((root / "composer.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    require = data.get("require") if isinstance(data, dict) else None
+    return isinstance(require, dict) and "symfony/framework-bundle" in require
+
+
+def php_files(root: Path, psr4: Psr4 | None = None) -> Iterator[Path]:
+    """The project's own PHP files (the autoload folders, without vendor / var / tests data)."""
+    count = 0
+    for base in (psr4 or Psr4.read(root)).source_dirs():
+        for folder, dirs, files in os.walk(base):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+            for name in sorted(files):
+                if name.endswith(".php"):
+                    count += 1
+                    if count > MAX_FILES:
+                        return
+                    yield Path(folder) / name
+
+
+def read_text(path: Path) -> str:
+    try:
+        if path.stat().st_size > MAX_FILE_BYTES:
+            return ""
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+# == routes ====================================================================================
+def default_route_name(fqcn: str, method: str) -> str:
+    """The name Symfony gives a route without one (``AttributeClassLoader``)."""
+    name = (fqcn.replace("\\", "_") + "_" + method).lower()
+    name = re.sub(r"(bundle|controller)_", "_", name)
+    name = re.sub(r"action(_\d+)?$", r"\1", name)
+    return name.replace("__", "_")
+
+
+def _join(prefix: str, path: str) -> str:
+    joined = "/" + "/".join(p for p in (prefix.strip("/"), path.strip("/")) if p)
+    return joined if joined != "/" or not prefix else "/" + prefix.strip("/")
+
+
+def _is_route(attr: php.Attribute) -> bool:
+    return attr.short == "Route"
+
+
+def routes_in(text: str, file: str = "") -> list[Route]:
+    """The routes ``#[Route]`` attributes of one PHP file declare."""
+    if "#[" not in text or "Route" not in text:
+        return []
+    namespace = php.namespace_of(text)
+    out: list[Route] = []
+    declared = php.classes(text)
+    prefixes: dict[str, tuple[str, str, tuple[str, ...]]] = {}  # class → path, name, methods
+    for attr in php.attributes(text):
+        if attr.target.kind == "class":
+            if _is_route(attr):
+                prefixes[attr.target.name] = (
+                    php.string(attr.get("path", 0)) or "",
+                    php.string(attr.get("name", 1)) or "",
+                    tuple(m.upper() for m in php.strings(attr.get("methods"))),
+                )
+            continue
+        cls = next((name for name, at in reversed(declared) if at < attr.offset), "")
+        if attr.target.kind != "method" or not _is_route(attr) or not cls:
+            continue
+        prefix_path, prefix_name, prefix_methods = prefixes.get(cls, ("", "", ()))
+        fqcn = f"{namespace}\\{cls}" if namespace else cls
+        method = attr.target.name
+        raw_path = attr.get("path", 0)
+        paths = php.strings(raw_path) or [php.string(raw_path) or ""]
+        name = php.string(attr.get("name", 1))
+        methods = tuple(m.upper() for m in php.strings(attr.get("methods"))) or prefix_methods
+        line = php.method_line(text, method)
+        out.append(
+            Route(
+                name=(prefix_name + name) if name else default_route_name(fqcn, method),
+                path=_join(prefix_path, paths[0]),
+                methods=methods,
+                controller=fqcn if method == "__invoke" else f"{fqcn}::{method}",
+                file=file,
+                line=line if line is not None else php.line_of(text, attr.offset),
+            )
+        )
+    return out
+
+
+def yaml_routes(text: str) -> list[tuple[str, str, str, tuple[str, ...]]]:
+    """``(name, path, controller, methods)`` of the plain entries of a routes YAML file."""
+    out: list[tuple[str, str, str, tuple[str, ...]]] = []
+    name = ""
+    entry: dict[str, str] = {}
+
+    def flush() -> None:
+        if name and entry.get("path") and "resource" not in entry:
+            controller = entry.get("controller") or entry.get("_controller", "")
+            methods = tuple(
+                m.strip(" '\"").upper() for m in entry.get("methods", "").strip("[]").split(",")
+            )
+            out.append((name, entry["path"], controller, tuple(m for m in methods if m)))
+
+    child_indent = 0
+    for raw in text.splitlines():
+        line = raw.split(" #", 1)[0].rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        key, _, value = line.strip().partition(":")
+        value = value.strip().strip("'\"")
+        if indent == 0:
+            flush()
+            name, entry, child_indent = key.strip("'\""), {}, 0
+            continue
+        child_indent = child_indent or indent
+        if indent == child_indent:  # the entry's own keys, not those of a nested mapping
+            entry.setdefault(key, value)
+    flush()
+    return [r for r in out if not r[0].startswith("when@")]
+
+
+def locate(controller: str, psr4: Psr4) -> tuple[str, int]:
+    """``(file, 0-based line)`` of ``Class::method`` (``("", 0)`` when not found)."""
+    cls, _, method = controller.partition("::")
+    path = psr4.file_of(cls)
+    if path is None:
+        return "", 0
+    line = php.method_line(read_text(path), method or "__invoke")
+    return str(path), line or 0
+
+
+def read_routes(root: Path, psr4: Psr4 | None = None) -> list[Route]:
+    psr4 = psr4 or Psr4.read(root)
+    out: list[Route] = []
+    for path in php_files(root, psr4):
+        out += routes_in(read_text(path), str(path))
+    config = root / "config"
+    files = [config / "routes.yaml", config / "routes.yml"]
+    if (config / "routes").is_dir():
+        files += sorted((config / "routes").glob("*.y*ml"))
+    for f in files:
+        if not f.is_file():
+            continue
+        for name, path, controller, methods in yaml_routes(read_text(f)):
+            file, line = locate(controller, psr4) if controller else ("", 0)
+            out.append(Route(name, path, methods, controller, file or str(f), line))
+    seen: set[str] = set()
+    unique = [r for r in out if not (r.name in seen or seen.add(r.name))]
+    return sorted(unique, key=lambda r: r.name)
+
+
+# == templates =================================================================================
+def template_dirs(root: Path) -> list[Path]:
+    return [d for d in (root / TEMPLATE_DIR,) if d.is_dir()]
+
+
+def read_templates(root: Path) -> dict[str, str]:
+    """Template name (``blog/show.html.twig``) → file, for the project's own templates."""
+    out: dict[str, str] = {}
+    for base in template_dirs(root):
+        for folder, dirs, files in os.walk(base):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for name in sorted(files):
+                if name.endswith(".twig"):
+                    path = Path(folder) / name
+                    out.setdefault(path.relative_to(base).as_posix(), str(path))
+    return out
+
+
+def template_names_in(text: str) -> list[tuple[str, int]]:
+    """``(template name, offset)`` of every quoted ``….twig`` in ``text``."""
+    return [(m.group(1), m.start(1)) for m in _TEMPLATE_STRING.finditer(text)]
+
+
+def _method_at(text: str, offset: int) -> str:
+    last = ""
+    for m in re.finditer(r"\bfunction\s+&?(\w+)\s*\(", text):
+        if m.start() > offset:
+            break
+        last = m.group(1)
+    return last
+
+
+def template_uses(root: Path, name: str, psr4: Psr4 | None = None) -> list[TemplateUse]:
+    """Where the template ``name`` is rendered (PHP) or extended / included (Twig)."""
+    out: list[TemplateUse] = []
+    for path in php_files(root, psr4):
+        text = read_text(path)
+        if name not in text:
+            continue
+        for found, offset in template_names_in(text):
+            if found == name:
+                method = _method_at(text, offset)
+                where = f"{path.stem}::{method}" if method else path.stem
+                out.append(TemplateUse(str(path), php.line_of(text, offset), where))
+    for other, file in read_templates(root).items():
+        if other == name:
+            continue
+        text = read_text(Path(file))
+        for found, offset in template_names_in(text):
+            if found == name:
+                out.append(TemplateUse(file, php.line_of(text, offset), other))
+    return out
+
+
+# == console commands ==========================================================================
+def read_commands(root: Path, psr4: Psr4 | None = None) -> list[Command]:
+    out: list[Command] = []
+    for path in php_files(root, psr4):
+        text = read_text(path)
+        if "AsCommand" not in text:
+            continue
+        for attr in php.attributes(text):
+            if attr.short == "AsCommand" and attr.target.kind == "class":
+                name = php.string(attr.get("name", 0))
+                if name:
+                    description = php.string(attr.get("description", 1)) or ""
+                    line = php.line_of(text, attr.offset)
+                    out.append(Command(name, description, str(path), line))
+    return sorted(out, key=lambda c: c.name)
+
+
+# == Doctrine entities =========================================================================
+_RELATIONS = ("ManyToOne", "OneToMany", "OneToOne", "ManyToMany")
+_PHP_TYPES = {
+    "int": "integer",
+    "float": "float",
+    "bool": "boolean",
+    "string": "string",
+    "array": "json",
+    "DateTime": "datetime",
+    "DateTimeInterface": "datetime",
+    "DateTimeImmutable": "datetime_immutable",
+}
+
+
+def _column_type(attr: php.Attribute, declared: str) -> str:
+    raw = attr.get("type", 1)
+    if raw:
+        text = php.string(raw)
+        if text:
+            return text
+        if "::" in raw:  # Types::STRING, Types::DATETIME_MUTABLE
+            return raw.rsplit("::", 1)[-1].lower()
+    base = declared.lstrip("?").split("|")[0].rsplit("\\", 1)[-1]
+    return _PHP_TYPES.get(base, base or "string")
+
+
+def entities_in(text: str, file: str = "") -> list[Entity]:
+    if "Entity" not in text or "#[" not in text:
+        return []
+    namespace = php.namespace_of(text)
+    found: dict[str, dict[str, object]] = {}
+    order: list[str] = []
+    current = ""
+    marks: dict[str, set[str]] = {}  # property → {"id"}
+    for attr in php.attributes(text):
+        target = attr.target
+        if target.kind == "class":
+            current = target.name
+            if attr.short in ("Entity", "MappedSuperclass", "Embeddable"):
+                found[current] = {
+                    "line": php.line_of(text, attr.offset),
+                    "table": "",
+                    "fields": [],
+                    "relations": [],
+                }
+                order.append(current)
+            elif attr.short == "Table" and current in found:
+                found[current]["table"] = php.string(attr.get("name", 0)) or ""
+            continue
+        if target.kind != "property" or current not in found:
+            continue
+        entry = found[current]
+        key = f"{current}.{target.name}"
+        if attr.short == "Id":
+            marks.setdefault(key, set()).add("id")
+        elif attr.short == "Column":
+            nullable = php.boolean(attr.get("nullable")) or target.type.startswith("?")
+            entry["fields"].append((target.name, _column_type(attr, target.type), nullable, key))  # type: ignore[union-attr]
+        elif attr.short in _RELATIONS:
+            raw_target = php.class_name(attr.get("targetEntity", 0))
+            declared = target.type.lstrip("?").split("|")[0]
+            name = (raw_target or declared).rsplit("\\", 1)[-1]
+            if name and name not in ("Collection", "array", "iterable"):
+                owning = attr.get("mappedBy") is None
+                entry["relations"].append(Relation(attr.short, target.name, name, owning))  # type: ignore[union-attr]
+    out: list[Entity] = []
+    for name in order:
+        entry = found[name]
+        fields = tuple(
+            Field(n, t, "id" in marks.get(key, ()), nullable)
+            for n, t, nullable, key in entry["fields"]  # type: ignore[union-attr]
+        )
+        out.append(
+            Entity(
+                name=name,
+                fqcn=f"{namespace}\\{name}" if namespace else name,
+                file=file,
+                line=int(entry["line"]),  # type: ignore[call-overload]
+                table=str(entry["table"]),
+                fields=fields,
+                relations=tuple(entry["relations"]),  # type: ignore[arg-type]
+            )
+        )
+    return out
+
+
+def read_entities(root: Path, psr4: Psr4 | None = None) -> list[Entity]:
+    out: list[Entity] = []
+    for path in php_files(root, psr4):
+        out += entities_in(read_text(path), str(path))
+    return sorted(out, key=lambda e: e.name)

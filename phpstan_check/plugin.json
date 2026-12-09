@@ -1,0 +1,55 @@
+{
+  "name": "phpstan_check",
+  "display_name": "PHPStan",
+  "version": "0.1.0",
+  "description": "Show the findings of the project's PHPStan as diagnostics: squiggles in the editor and rows in the Problems pane, for the saved file after each save or for the whole project by command.",
+  "author": "ZeroJedynkowy",
+  "entry": "main:activate",
+  "min_editor_version": "0.8.2",
+  "activation": ["on_syntax:php"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "phpstan_check.analyse_file",
+        "title": "PHPStan: Analyse File",
+        "when": "syntax == 'php'",
+        "description": "Run the project's PHPStan for the active PHP file (the file on disk: save first) and show what it finds as diagnostics. Only in a trusted folder."
+      },
+      {
+        "id": "phpstan_check.analyse_project",
+        "title": "PHPStan: Analyse Project",
+        "description": "Run the project's PHPStan for the paths of its configuration (phpstan.neon) and show what it finds in every file as diagnostics — see the Problems pane. Only in a trusted folder."
+      },
+      {
+        "id": "phpstan_check.clear",
+        "title": "PHPStan: Clear Findings",
+        "description": "Remove PHPStan's diagnostics from every file and stop a running analysis."
+      }
+    ],
+    "settings": {
+      "on_save": {
+        "default": true,
+        "description": "Analyse a PHP file of the project with PHPStan after each save. Per project: \"settings\": {\"phpstan_check\": {\"on_save\": false}} in .untitled/project.json"
+      },
+      "timeout_s": {
+        "default": 60,
+        "description": "Seconds one PHPStan run may take; after that it is stopped"
+      },
+      "severity": {
+        "default": "warning",
+        "enum": ["error", "warning", "info", "hint"],
+        "description": "How PHPStan's findings are shown: \"error\", \"warning\", \"info\" or \"hint\""
+      },
+      "extra_args": {
+        "scope": "machine",
+        "default": [],
+        "description": "Extra command-line arguments for phpstan analyse, e.g. [\"--memory-limit=1G\"] or [\"-c\", \"tools/phpstan.neon\", \"--level=6\"] (a list, or one string split like a shell)"
+      },
+      "tool_path": {
+        "scope": "machine",
+        "default": "",
+        "description": "The phpstan to run instead of the lookup (the project's vendor/bin, then PATH): a path (relative to the project), a command, or a list like [\"php\", \"phpstan.phar\"]"
+      }
+    }
+  }
+}

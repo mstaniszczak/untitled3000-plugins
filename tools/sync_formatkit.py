@@ -1,4 +1,6 @@
-"""Copy ``shared/formatkit/`` into every formatter plugin (``<plugin>/formatkit/``).
+"""Copy ``shared/formatkit/`` into every plugin that runs a project's tool — the formatter
+plugins, and ``phpstan_check`` for the tool lookup and the process runner
+(``<plugin>/formatkit/``).
 
 A plugin is installed on its own (one folder of this repository), so it cannot import
 code from a sibling folder: each formatter ships an identical copy of the shared package.

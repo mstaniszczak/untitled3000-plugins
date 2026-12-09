@@ -1,0 +1,69 @@
+{
+  "name": "symfony_map",
+  "display_name": "Symfony Map",
+  "version": "0.1.0",
+  "description": "A map of a Symfony project: go to definition for route names, templates, Twig functions and filters, translation keys and Stimulus controllers, hover and completion for route and template names in PHP and Twig, a Routes pane, console commands, the controllers that render a template, a diagram of the Doctrine entities. Reads the source; in a trusted folder it also asks the project's bin/console.",
+  "author": "ZeroJedynkowy",
+  "entry": "main:activate",
+  "min_editor_version": "0.6.0",
+  "activation": ["on_syntax:php", "on_syntax:twig", "on_syntax:html"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "symfony.go_to_route",
+        "title": "Symfony: Go to Route…",
+        "description": "Pick a route by its name or path and open its controller action."
+      },
+      {
+        "id": "symfony.toggle_routes_pane",
+        "title": "Symfony: Toggle Routes Pane",
+        "description": "Show or hide the Symfony Routes pane: every route with its methods, path and controller action; type to filter, Enter or a double click opens the action."
+      },
+      {
+        "id": "symfony.uses_of_template",
+        "title": "Symfony: Uses of This Template",
+        "description": "List where this template (the template file of the tab, or the template name at the caret) is rendered by a controller or extended / included by another template. Opens the one you pick."
+      },
+      {
+        "id": "symfony.show_entity_diagram",
+        "title": "Symfony: Show Entity Diagram",
+        "description": "Draw the project's Doctrine entities (#[ORM\\Entity]: columns, primary keys, associations) as an ER diagram in a Markdown tab with its preview. Read from the source: no database is contacted."
+      },
+      {
+        "id": "symfony.run_console_command",
+        "title": "Symfony: Run Console Command…",
+        "description": "Pick one of the project's console commands and run it (php bin/console <command> --no-interaction) in the project folder; its output opens in a new tab. Only in a trusted folder."
+      },
+      {
+        "id": "symfony.refresh",
+        "title": "Symfony: Refresh",
+        "description": "Read the project again: forget the routes, templates and commands read so far (saving a PHP, Twig or YAML file of the project does this by itself)."
+      }
+    ],
+    "tree_views": [{ "id": "routes", "title": "Symfony Routes", "placement": "right" }],
+    "settings": {
+      "live": {
+        "default": true,
+        "description": "In a trusted folder, ask the project's bin/console for routes and commands (debug:router, list): complete, including bundles and imported routes. Off, or in a folder that is not trusted: only what the source says (#[Route] attributes, config/routes*.yaml, #[AsCommand])"
+      },
+      "php": {
+        "scope": "machine",
+        "default": "php",
+        "description": "The PHP that runs bin/console: a command or path, or a list such as [\"docker\", \"compose\", \"exec\", \"-T\", \"php\", \"php\"] or [\"symfony\", \"php\"]"
+      },
+      "console": {
+        "scope": "machine",
+        "default": "bin/console",
+        "description": "The console script, relative to the project folder"
+      },
+      "timeout": {
+        "default": 30,
+        "description": "Seconds a bin/console call that reads the project may take (the first one warms the cache)"
+      },
+      "command_timeout": {
+        "default": 120,
+        "description": "Seconds a command started with Symfony: Run Console Command… may run before it is stopped"
+      }
+    }
+  }
+}

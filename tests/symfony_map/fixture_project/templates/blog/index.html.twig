@@ -1,0 +1,7 @@
+{% extends 'base.html.twig' %}
+{% block body %}
+{% for post in posts %}
+  {{ include('blog/_card.html.twig', {post: post}) }}
+  <a href="{{ path('blog_show', {slug: post.slug}) }}">more</a>
+{% endfor %}
+{% endblock %}

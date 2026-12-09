@@ -11,9 +11,11 @@ Order (:func:`resolve_native`), first hit wins:
 2. the project interpreter of ``.untitled/project.json`` (``"python"``: an executable, a
    command, a venv folder, or ``{"interpreter": …}`` — the editor's debugger reads the same
    key): the tool's script next to it (``<venv>/Scripts/black.exe``, ``<venv>/bin/black``);
-3. the project's virtual environment ``<root>/.venv``, then ``<root>/venv``;
+3. the project's virtual environment ``<root>/.venv``, then ``<root>/venv``, then the
+   tool's own project folders (``bin_dirs``: ``node_modules/.bin`` for a Node tool,
+   ``vendor/bin`` for a PHP one);
 4. the tool on ``PATH``;
-5. ``uvx <tool>`` (or ``uv tool run <tool>``) when uv is installed.
+5. ``uvx <tool>`` (or ``uv tool run <tool>``) when uv is installed — Python tools only.
 
 Programs are found with :func:`find_program`: only absolute folders of ``PATH`` are
 searched, never the current one (``shutil.which`` on Windows looks there first, and the
@@ -174,9 +176,13 @@ def resolve_native(
     search_path: str | None = None,
     windows: bool = IS_WINDOWS,
     trusted: bool = True,
+    bin_dirs: Sequence[str] = (),
+    uvx: bool = True,
 ) -> Resolved:
     """See the module docstring. ``trusted`` False: no project interpreter (``python``), no
-    ``.venv`` / ``venv`` and a relative ``tool_path`` is not resolved against the project.
+    ``.venv`` / ``venv``, none of the project's ``bin_dirs`` (a tool that is not a Python one:
+    ``node_modules/.bin``, ``vendor/bin``) and a relative ``tool_path`` is not resolved
+    against the project. ``uvx`` False: uv cannot run the tool (step 5 is skipped).
     Raises :class:`ConfigError` for a ``tool_path`` that is not there and
     :class:`ToolNotFound` when every step came up empty."""
     if not trusted:
@@ -198,12 +204,19 @@ def resolve_native(
             script = _script(_bin_dir(venv_root / name, windows), tool, windows)
             if script is not None:
                 return Resolved((str(script),), "venv")
+        for name in bin_dirs:
+            found = find_program(tool, str(venv_root / name), windows=windows)
+            if found:
+                return Resolved((found,), "project")
     found = _which(tool, search_path, windows)
     if found:
         return Resolved((found,), "path")
-    uvx = _which("uvx", search_path, windows)
-    if uvx:
-        return Resolved((uvx, tool), "uvx")
+    if not uvx:
+        where = f"in the project ({', '.join(bin_dirs)}) or " if bin_dirs else ""
+        raise ToolNotFound(f"{tool} not found: install it {where}on PATH")
+    uv_run = _which("uvx", search_path, windows)
+    if uv_run:
+        return Resolved((uv_run, tool), "uvx")
     uv = _which("uv", search_path, windows)
     if uv:
         return Resolved((uv, "tool", "run", tool), "uvx")

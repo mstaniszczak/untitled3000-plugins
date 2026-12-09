@@ -1,0 +1,3 @@
+health:
+    path: /healthz
+    controller: Acme\Health\Controller::ping
