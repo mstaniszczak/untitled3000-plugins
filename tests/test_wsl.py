@@ -177,7 +177,11 @@ def _script_tool(path: Path, name: str) -> None:
 
 
 def _run_script(
-    cwd: Path, home: Path, *args: str, path_dirs: list[Path] | None = None
+    cwd: Path,
+    home: Path,
+    *args: str,
+    path_dirs: list[Path] | None = None,
+    options: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert SH is not None
     sh_dir = str(Path(SH).parent)
@@ -185,6 +189,7 @@ def _run_script(
         **{k: v for k, v in os.environ.items() if k.upper() not in ("PATH", "HOME")},
         "PATH": os.pathsep.join([*(str(d) for d in path_dirs or []), sh_dir]),
         "HOME": str(home),
+        **(options or {}),
     }
     return subprocess.run(
         [SH, "-c", wslrun.SCRIPT, "u3k", str(cwd), *args],
@@ -357,3 +362,53 @@ def test_script_safe_mode_refuses_a_relative_tool_path(tmp_path: Path) -> None:
     _script_tool(tmp_path / "bin" / "fmt", "ok")
     r = _run_script(proj, tmp_path, "black", "", "1", "1", "fmt", "-", path_dirs=[tmp_path / "bin"])
     assert r.stdout.splitlines()[0] == "ok -"
+
+
+def test_wsl_argv_for_a_tool_that_is_not_a_python_one() -> None:
+    """Prettier: no ``uvx`` (it would run an unrelated PyPI package of that name), and the
+    project's own ``node_modules/.bin`` is looked in."""
+    argv = wslrun.wsl_argv(
+        "wsl.exe", "U", "/p", "prettier", ["--stdin-filepath", "/p/a.js"],
+        uvx=False, bin_dirs=("node_modules/.bin", "tools\\bin", "a:b"),
+    )  # fmt: skip
+    head = argv[: argv.index("sh")]
+    assert "U3K_UVX=0" in head
+    assert "U3K_BIN_DIRS=node_modules/.bin:tools/bin" in head  # a name with ":" is left out
+    assert argv[argv.index("u3k") :][:5] == ["u3k", "/p", "prettier", "", "0"]
+    plain = wslrun.wsl_argv("wsl.exe", "U", "/p", "black", ["-"])
+    assert not [a for a in plain if a.startswith("U3K_")]
+
+
+@needs_sh
+def test_script_never_tries_uvx_for_a_non_python_tool(tmp_path: Path) -> None:
+    proj = tmp_path / "p"
+    proj.mkdir()
+    _script_tool(tmp_path / ".local" / "bin" / "uvx", "uvx")
+    _script_tool(tmp_path / "bin" / "uvx", "uvx")
+    off = {"U3K_UVX": "0", "U3K_BIN_DIRS": "node_modules/.bin"}
+    r = _run_script(
+        proj, tmp_path, "prettier", "", "0", "0", "-", path_dirs=[tmp_path / "bin"], options=off
+    )
+    assert r.returncode == 127 and "uvx" not in r.stdout
+    assert "u3k: not found: prettier (project node_modules/.bin, PATH, ~/.local/bin)" in r.stderr
+    # the project's own copy, in a trusted folder only
+    _script_tool(proj / "node_modules" / ".bin" / "prettier", "project-prettier")
+    r = _run_script(proj, tmp_path, "prettier", "", "0", "0", "-", options=off)
+    assert r.stdout.splitlines()[0] == "project-prettier -"
+    r = _run_script(proj, tmp_path, "prettier", "", "1", "0", "-", options=off)
+    assert r.returncode == 127
+    # a Python tool still ends at uvx
+    r = _run_script(proj, tmp_path, "isort", "", "0", "0", "-")
+    assert r.stdout.splitlines()[0] == "uvx isort -"
+
+
+def test_a_missing_tool_that_is_not_a_python_one_does_not_suggest_uv():
+    import dataclasses
+
+    from black_format.formatkit.engine import _wsl_failure
+
+    stderr = f"{wslrun.NOT_FOUND_MARK} prettier (PATH, ~/.local/bin)"
+    python_tool = _wsl_failure(BLACK, "Ubuntu", 127, stderr, b"")
+    other = _wsl_failure(dataclasses.replace(BLACK, uvx=False), "Ubuntu", 127, stderr, b"")
+    assert python_tool is not None and "install uv" in python_tool[1]
+    assert other is not None and other[0] == "missing" and "uv" not in other[1]

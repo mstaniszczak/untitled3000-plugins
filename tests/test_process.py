@@ -87,3 +87,19 @@ def test_cancellation_kills_the_process(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows creation flags")
 def test_no_console_window_flag() -> None:
     assert process._creation_kwargs() == {"creationflags": subprocess.CREATE_NO_WINDOW}
+
+
+def test_output_over_the_cap_stops_the_tool() -> None:
+    """A tool that keeps writing is killed; nothing of its output is kept."""
+    started = time.monotonic()
+    r = asyncio.run(process.run(fake_tool("flood"), stdin=b"x", timeout=60, max_output=1_000_000))
+    assert r.too_large and not r.timed_out
+    assert (r.stdout, r.stderr) == (b"", b"")
+    assert time.monotonic() - started < 30
+
+
+def test_large_input_and_output_below_the_cap() -> None:
+    data = b"line of text\n" * 200_000  # 2.6 MB each way: no deadlock on full pipes
+    r = asyncio.run(process.run(fake_tool("echo"), stdin=data, timeout=60))
+    assert (r.returncode, r.too_large) == (0, False)
+    assert r.stdout == data

@@ -1,7 +1,7 @@
 {
   "name": "isort_format",
   "display_name": "isort",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Sort the imports of Python files with the project's isort (its version and config), as one undo step that touches only the changed lines.",
   "author": "Marcin Staniszczak",
   "entry": "main:activate",

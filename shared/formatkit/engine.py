@@ -8,6 +8,14 @@ project's configuration (``pyproject.toml``, ``setup.cfg``, ``.isort.cfg`` …) 
 file. The result is :class:`Formatted`, :class:`Unchanged` or :class:`Failed` — a failure
 never changes anything.
 
+A tool whose configuration is code (``ToolSpec.config_is_code``: ``prettier.config.js``,
+``.php-cs-fixer.php``) does not run for a file in a folder that is not trusted — running
+it there would run the folder's code, whichever copy of the tool is used.
+
+A tool that only rewrites files (``ToolSpec.in_place``: php-cs-fixer) gets a copy of the
+buffer under the file's own name in a temporary folder, runs in the project folder (where
+its configuration is) and the copy is read back; the file on disk is never touched.
+
 Safety rules: a non-zero exit never uses stdout (black echoes the input on a syntax
 error); empty output for a non-empty input is refused (an excluded or broken tool must not
 blank the file); the output must be UTF-8; the line breaks of the buffer are kept (tools
@@ -21,7 +29,9 @@ import os
 import posixpath
 import re
 import shlex
+import shutil
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,7 +44,9 @@ IS_WINDOWS = sys.platform == "win32"
 DEFAULT_TIMEOUT = 5.0
 PYTHON_SUFFIXES = frozenset({".py", ".pyi", ".pyw"})
 
-type FailureKind = Literal["missing", "config", "timeout", "syntax", "error", "encoding"]
+type FailureKind = Literal[
+    "missing", "config", "timeout", "syntax", "error", "encoding", "untrusted"
+]
 
 #: ``build_args(filename, extra_args)`` → the tool's arguments (filename None: unknown)
 type ArgsBuilder = Callable[[str | None, Sequence[str]], list[str]]
@@ -56,6 +68,27 @@ class ToolSpec:
     filename_must_exist: bool = False  # isort skips a --filename that is not on disk
     done_message: str = "formatted"
     unchanged_message: str = "already formatted"
+    # which files the tool formats: the editor's syntax ids, else the file name's suffix
+    syntaxes: tuple[str, ...] = ("python",)
+    suffixes: frozenset[str] = PYTHON_SUFFIXES
+    noun: str = "Python"  # "not a Python file"
+    # folders of the project that hold its own copy of the tool, relative to the project
+    # folder ("node_modules/.bin", "vendor/bin"); looked in only when the folder is trusted
+    project_bin_dirs: tuple[str, ...] = ()
+    uvx: bool = True  # a Python tool: ``uvx <tool>`` is the last resort
+    # the tool rewrites a file instead of stdin → stdout: it formats a temporary copy of
+    # the buffer (``build_args`` gets the copy's path; ``failure`` its stderr and stdout)
+    in_place: bool = False
+    # the tool executes the project's configuration (prettier.config.js, .php-cs-fixer.php):
+    # it does not run at all for a file in a folder that is not trusted
+    config_is_code: bool = False
+    default_name: str = "buffer.txt"  # in_place: the copy's name for an untitled buffer
+
+    def handles(self, syntax: str | None, path: Path | None) -> bool:
+        """A buffer this tool formats: by the editor's syntax id, or by the file name."""
+        if syntax in self.syntaxes:
+            return True
+        return path is not None and path.suffix.lower() in self.suffixes
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,8 +195,10 @@ def plan_invocation(
     environ: Mapping[str, str] | None = None,
     is_file: Callable[[Path], bool] = Path.is_file,
     read_python: Callable[[Path | None], str | None] = lookup.project_python,
+    copy: Path | None = None,
 ) -> Invocation:
-    """The command for one run. Raises :class:`lookup.ToolNotFound` /
+    """The command for one run (``copy``: the temporary copy an ``in_place`` tool
+    rewrites, instead of the file's name). Raises :class:`lookup.ToolNotFound` /
     :class:`lookup.ConfigError`. ``is_file`` / ``read_python`` (the project.json
     interpreter) are the file system accesses (tests). ``trusted`` False (the folder is not
     trusted): the project does not choose the program — no project.json ``python``, no
@@ -189,8 +224,13 @@ def plan_invocation(
         search_path=search_path,
         windows=windows,
         trusted=trusted,
+        bin_dirs=spec.project_bin_dirs,
+        uvx=spec.uvx,
     )
-    filename = _filename(spec, path, str(path) if path is not None else None, is_file)
+    if copy is not None:
+        filename: str | None = str(copy)
+    else:
+        filename = _filename(spec, path, str(path) if path is not None else None, is_file)
     argv = (*resolved.argv, *spec.build_args(filename, settings.extra_args))
     # PYTHONSAFEPATH (Python 3.11+): `python -m black` / a script must not import the
     # project's black.py / click.py from the current folder
@@ -244,6 +284,8 @@ def _plan_wsl(
         tool_path=settings.tool_path,
         python=python,
         safe=not (trusted if in_root else folder_trusted),
+        uvx=spec.uvx,
+        bin_dirs=spec.project_bin_dirs,
     )
     display = wslrun.wsl_display(distro, linux_cwd, [*(settings.tool_path or (spec.tool,)), *args])
     env = {**base_env, **wslrun.WSL_EXE_ENV}
@@ -266,35 +308,82 @@ async def format_text(
     tool — see :class:`Failed`. ``trusted``: see :func:`plan_invocation`."""
     if not text.strip():
         return Unchanged()
-    coding = declared_encoding(text)
+    coding = declared_encoding(text) if "python" in spec.syntaxes else None  # PEP 263
     if coding is not None and not _is_utf8(coding):
         return Failed("encoding", f"the file declares coding {coding!r}; only UTF-8 is supported")
+    if spec.config_is_code:
+        in_root = path is None or (root is not None and path.is_relative_to(root))
+        if not (trusted if in_root else folder_trusted):
+            return Failed(
+                "untrusted",
+                f"this folder is not trusted, and {spec.label}'s configuration there is code "
+                "it would run — trust the folder first (Project: Trust This Folder)",
+            )
+    copy: Path | None = None
+    if spec.in_place:
+        if IS_WINDOWS and path is not None and wslrun.wsl_parts(path) is not None:
+            return Failed("error", "files inside WSL are not supported yet")
+        try:
+            copy = await asyncio.to_thread(_write_copy, spec, text, path)
+        except OSError as e:
+            return Failed("error", f"cannot write a temporary copy: {e}")
     try:
-        inv = await asyncio.to_thread(
-            plan_invocation,
-            spec,
-            path=path,
-            root=root,
-            settings=settings,
-            trusted=trusted,
-            folder_trusted=folder_trusted,
-            search_path=search_path,
-        )
-    except lookup.ConfigError as e:
-        return Failed("config", f"{e} (setting {spec.plugin}.tool_path)")
-    except lookup.ToolNotFound as e:
-        return Failed("missing", str(e))
+        try:
+            inv = await asyncio.to_thread(
+                plan_invocation,
+                spec,
+                path=path,
+                root=root,
+                settings=settings,
+                trusted=trusted,
+                folder_trusted=folder_trusted,
+                search_path=search_path,
+                copy=copy,
+            )
+        except lookup.ConfigError as e:
+            return Failed("config", f"{e} (setting {spec.plugin}.tool_path)")
+        except lookup.ToolNotFound as e:
+            return Failed("missing", str(e))
+        try:
+            result = await process.run(
+                inv.argv,
+                stdin=b"" if copy is not None else text.encode("utf-8"),
+                cwd=inv.cwd,
+                env=inv.env,
+                timeout=settings.timeout_s,
+            )
+        except OSError as e:
+            return Failed("missing", f"cannot start {spec.label}: {e}", inv.display, inv)
+        if copy is not None:
+            result = await asyncio.to_thread(_read_copy, copy, result)
+        return judge(spec, text, result, inv, settings.timeout_s)
+    finally:
+        if copy is not None:
+            await asyncio.to_thread(shutil.rmtree, copy.parent, True)
+
+
+def _write_copy(spec: ToolSpec, text: str, path: Path | None) -> Path:
+    """The buffer as a file of its own name (rules look at it: PSR-4 class names) in a new
+    temporary folder; ``newline=""``: the buffer's line breaks as they are."""
+    folder = Path(tempfile.mkdtemp(prefix=f"u3k-{spec.tool}-"))
+    copy = folder / (path.name if path is not None else spec.default_name)
     try:
-        result = await process.run(
-            inv.argv,
-            stdin=text.encode("utf-8"),
-            cwd=inv.cwd,
-            env=inv.env,
-            timeout=settings.timeout_s,
-        )
-    except OSError as e:
-        return Failed("missing", f"cannot start {spec.label}: {e}", inv.display, inv)
-    return judge(spec, text, result, inv, settings.timeout_s)
+        copy.write_text(text, encoding="utf-8", newline="")
+    except OSError:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return copy
+
+
+def _read_copy(copy: Path, result: process.ProcessResult) -> process.ProcessResult:
+    """The run of an ``in_place`` tool as if it had written the file to stdout: what it
+    printed (stdout too) becomes the message text for ``ToolSpec.failure``."""
+    said = result.stderr + (b"\n" if result.stderr and result.stdout else b"") + result.stdout
+    try:
+        out = copy.read_bytes() if result.returncode == 0 else b""
+    except OSError:
+        out = b""
+    return process.ProcessResult(result.returncode, out, said, result.timed_out, result.too_large)
 
 
 def judge(
@@ -311,6 +400,14 @@ def judge(
         return Failed(
             "timeout",
             f"timed out after {timeout_s:g} s (setting {spec.plugin}.timeout_s)",
+            inv.display,
+            inv,
+        )
+    if result.too_large:
+        return Failed(
+            "error",
+            f"{spec.label} wrote more than {process.MAX_OUTPUT_BYTES // (1024 * 1024)} MB "
+            "of output — stopped, not formatted",
             inv.display,
             inv,
         )
@@ -344,6 +441,11 @@ def _wsl_failure(
     if code == wslrun.CD_FAILED and "u3k: no such folder" in stderr:
         return "error", f"{first_line(stderr)} (WSL {distro})"
     if code == 127 and wslrun.NOT_FOUND_MARK in stderr:
+        if not spec.uvx:  # not a Python tool: uvx is never tried for it
+            return "missing", (
+                f"{spec.label} not found in WSL {distro}: install it in the project or on the "
+                "distribution's PATH"
+            )
         return "missing", (
             f"{spec.label} not found in WSL {distro}: install it in the project's .venv, on PATH, "
             "or install uv there"

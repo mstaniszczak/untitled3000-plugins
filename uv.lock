@@ -536,8 +536,8 @@ wheels = [
 
 [[package]]
 name = "untitled3000"
-version = "0.6.0"
-source = { git = "https://github.com/mstaniszczak/untitled3000?tag=v0.6.0#9d8322c47944053f4a3c070c3a02817b1fecfab6" }
+version = "0.8.1"
+source = { git = "https://github.com/mstaniszczak/untitled3000?tag=v0.8.1#dbe4915ef10315b48d68758c14cabd0643729422" }
 dependencies = [
     { name = "debugpy", marker = "sys_platform == 'never'" },
     { name = "linkify-it-py", marker = "sys_platform == 'never'" },
@@ -600,7 +600,7 @@ dev = [
     { name = "tree-sitter-go", specifier = ">=0.25" },
     { name = "tree-sitter-python", specifier = ">=0.25" },
     { name = "tree-sitter-rust", specifier = ">=0.24" },
-    { name = "untitled3000", git = "https://github.com/mstaniszczak/untitled3000?tag=v0.6.0" },
+    { name = "untitled3000", git = "https://github.com/mstaniszczak/untitled3000?tag=v0.8.1" },
 ]
 
 [[package]]

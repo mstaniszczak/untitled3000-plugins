@@ -211,6 +211,10 @@ class FakeView(api.View):
 
     def clear_region_markers(self, key: str | None = None) -> None: ...
 
+    # -- API 1.7 (abstract there; not used by these plugins)
+    def point_of(self, pos: int) -> Any:
+        return None
+
     def activate(self, *, focus: bool = True) -> bool:
         return self._alive
 

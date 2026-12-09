@@ -19,8 +19,11 @@ is not trusted): the script skips the project interpreter and ``.venv`` / ``venv
   dir>`` prints an error and exits 0 without running anything.
 * The script finds the tool inside the distribution: the ``tool_path`` setting (the first
   ``n`` arguments) → the script next to the project interpreter (project.json ``"python"``)
-  → ``.venv/bin``, ``venv/bin`` → ``PATH`` → ``~/.local/bin`` → ``uvx`` (on PATH or in
-  ``~/.local/bin``); none → exit 127 with :data:`NOT_FOUND_MARK` on stderr.
+  → ``.venv/bin``, ``venv/bin`` → the project's own folders for the tool (``U3K_BIN_DIRS``:
+  ``node_modules/.bin``; trusted folders only) → ``PATH`` → ``~/.local/bin`` → ``uvx`` (on
+  PATH or in ``~/.local/bin``) — only for a Python tool: with ``U3K_UVX=0`` (prettier)
+  ``uvx <tool>`` would download and run an unrelated PyPI package of that name, so it is
+  never tried; none → exit 127 with :data:`NOT_FOUND_MARK` on stderr.
 * The tool runs in its own session (``setsid``) with stdin passed through; killing
   ``wsl.exe`` on a timeout hangs up the relay's terminal and the script's trap ends the
   tool's whole process group (SIGTERM, SIGKILL 3 s later).
@@ -69,13 +72,26 @@ if [ "$n" -eq 0 ]; then
       if [ -x "$d/bin/$tool" ]; then found=$PWD/$d/bin/$tool; break; fi
     done
   fi
+  if [ -z "$found" ] && [ "$safe" != 1 ] && [ -n "$U3K_BIN_DIRS" ]; then
+    old_ifs=$IFS
+    IFS=:
+    for d in $U3K_BIN_DIRS; do
+      if [ -x "$d/$tool" ]; then found=$PWD/$d/$tool; break; fi
+    done
+    IFS=$old_ifs
+  fi
+  uvx=${U3K_UVX:-1}
   if [ -n "$found" ]; then set -- "$found" "$@"
   elif command -v "$tool" >/dev/null 2>&1; then set -- "$tool" "$@"
   elif [ -x "$HOME/.local/bin/$tool" ]; then set -- "$HOME/.local/bin/$tool" "$@"
-  elif command -v uvx >/dev/null 2>&1; then set -- uvx "$tool" "$@"
-  elif [ -x "$HOME/.local/bin/uvx" ]; then set -- "$HOME/.local/bin/uvx" "$tool" "$@"
-  else
+  elif [ "$uvx" != 0 ] && command -v uvx >/dev/null 2>&1; then set -- uvx "$tool" "$@"
+  elif [ "$uvx" != 0 ] && [ -x "$HOME/.local/bin/uvx" ]; then
+    set -- "$HOME/.local/bin/uvx" "$tool" "$@"
+  elif [ "$uvx" != 0 ]; then
     echo "u3k: not found: $tool (project .venv/bin, PATH, ~/.local/bin, uvx)" >&2
+    exit 127
+  else
+    echo "u3k: not found: $tool (${U3K_BIN_DIRS:+project $U3K_BIN_DIRS, }PATH, ~/.local/bin)" >&2
     exit 127
   fi
 fi
@@ -151,9 +167,18 @@ def wsl_argv(
     tool_path: Sequence[str] = (),
     python: str = "",
     safe: bool = False,
+    uvx: bool = True,
+    bin_dirs: Sequence[str] = (),
     env: Sequence[str] = ("PYTHONIOENCODING=utf-8", "PYTHONSAFEPATH=1"),
 ) -> list[str]:
-    """The Windows argv that runs ``tool args`` inside ``distro`` (module docstring)."""
+    """The Windows argv that runs ``tool args`` inside ``distro`` (module docstring).
+    ``uvx`` False: not a Python tool, ``uvx`` is never tried; ``bin_dirs``: folders of the
+    project that hold its own copy of the tool (relative, ``/`` separators)."""
+    options = [*(() if uvx else ("U3K_UVX=0",))]
+    dirs = [d.replace("\\", "/").strip("/") for d in bin_dirs if d and ":" not in d]
+    if dirs:
+        options.append("U3K_BIN_DIRS=" + ":".join(dirs))
+    env = (*env, *options)
     return [
         wsl_exe,
         "-d",

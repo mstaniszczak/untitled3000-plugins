@@ -11,6 +11,7 @@ It reads stdin (bytes) and, per mode:
 * ``fail`` — a message on stderr, exit 2
 * ``empty`` — no output, exit 0
 * ``notutf8`` — bytes that are not UTF-8, exit 0
+* ``flood`` — writes to stdout without end (for the output cap)
 * ``sleep`` — starts a child that sleeps too (its pid → the file in ``$FAKE_PID_FILE``),
   then sleeps 60 s: for timeouts and the tree kill
 """
@@ -51,6 +52,11 @@ def main() -> int:
         return 0
     elif mode == "notutf8":
         out.write(b"x = '\xff\xfe'\n")
+    elif mode == "flood":
+        block = b"x" * 65536
+        while True:
+            sys.stdout.buffer.write(block)
+            sys.stdout.buffer.flush()
     elif mode == "sleep":
         pid_file = os.environ.get("FAKE_PID_FILE")
         if pid_file:

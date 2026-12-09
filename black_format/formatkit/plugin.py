@@ -50,12 +50,15 @@ from .engine import (
     ToolSpec,
     Unchanged,
     format_text,
-    is_python,
 )
 from .textedit import line_hunks, map_selections
 
+
 #: ``when`` of the commands (also in the manifests)
-PYTHON_WHEN = "syntax == 'python'"
+def when_clause(spec: ToolSpec) -> str:
+    """The command's ``when``: one of the tool's syntaxes is the tab's."""
+    return " || ".join(f"syntax == '{s}'" for s in spec.syntaxes)
+
 
 #: The participant's own timeout given to the editor (seconds). The tool's limit is the
 #: plugin's ``timeout_s`` setting (read at each save); this only keeps the editor's
@@ -111,7 +114,7 @@ class Formatter:
     # -- lifecycle ----------------------------------------------------------------------------
     def activate(self) -> None:
         self.ctx.commands.register(
-            self.spec.command_id, self.run_command, kind="text", when=PYTHON_WHEN
+            self.spec.command_id, self.run_command, kind="text", when=when_clause(self.spec)
         )
         self.ctx.on_dispose(self._cancel_all)
         with contextlib.suppress(Exception):  # an editor that does not know the event
@@ -121,7 +124,7 @@ class Formatter:
             disposable = hook(
                 self.will_save,
                 order=self.spec.order,
-                languages=["python"],
+                languages=list(self.spec.syntaxes),
                 timeout=SAVE_TIMEOUT_S,
             )
             if isinstance(disposable, api.Disposable):
@@ -199,6 +202,8 @@ class Formatter:
         if trusted or self._told_untrusted:
             return
         self._told_untrusted = True
+        if self.spec.config_is_code:  # the run is refused: its Failed says why
+            return
         label = self.spec.label
         known = callable(getattr(self.ctx, "is_trusted", None))
         why = (
@@ -206,10 +211,14 @@ class Formatter:
             if known
             else "this editor cannot tell if a folder is trusted"
         )
+        if self.spec.project_bin_dirs:  # not a Python tool
+            own = " / ".join(self.spec.project_bin_dirs)
+            used = f"using {label} from PATH, not the project's own ({own})"
+        else:
+            used = f"using {label} from PATH or uvx, not the project's interpreter or .venv"
         msg = (
-            f"{label}: {why} — using {label} from PATH or uvx, not the project's "
-            f"interpreter or .venv (trust the folder, or set {self.spec.plugin}.tool_path "
-            "in your user settings)"
+            f"{label}: {why} — {used} (trust the folder, or set "
+            f"{self.spec.plugin}.tool_path in your user settings)"
         )
         self.ctx.log.info(msg)
         self._status(window, msg)
@@ -226,8 +235,8 @@ class Formatter:
         if view is None:
             return
         label = self.spec.label
-        if not is_python(view.syntax, view.path):
-            self._status(window, f"{label}: not a Python file")
+        if not self.spec.handles(view.syntax, view.path):
+            self._status(window, f"{label}: not a {self.spec.noun} file")
             return
         text = view.text()
         root = window.project_root if window is not None else None
@@ -312,7 +321,7 @@ class Formatter:
             return None
         path = getattr(save, "path", None)
         path = Path(path) if path is not None else None
-        if not is_python(getattr(save, "syntax", None), path):
+        if not self.spec.handles(getattr(save, "syntax", None), path):
             return None
         root = getattr(save, "project_root", None)
         if root is None:

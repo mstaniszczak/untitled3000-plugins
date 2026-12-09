@@ -6,6 +6,16 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-09
+
+### Changed
+
+- The bundled `formatkit` (the code shared by the formatter plugins) is the new common
+  version. isort runs exactly as before; what changed underneath:
+  - a tool that writes more than 64 MB of output is stopped and the file is left as it
+    was, instead of the whole output being read into memory;
+  - in a WSL project the "not found" message names the places that were really searched.
+
 ## [0.3.0] - 2026-12-02
 
 ### Security
@@ -63,6 +73,7 @@ Needs Untitled 3000 0.3.0 (plugin API 1.1).
 - Sort on save through save participants (order 10, before black), active only in an
   editor that provides them (plugin API 1.1). On API 1.0 the command works.
 
+[0.3.1]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/isort_format/v0.3.1
 [0.3.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/isort_format/v0.3.0
 [0.2.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/isort_format/v0.2.0
 [0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/isort_format/v0.1.0

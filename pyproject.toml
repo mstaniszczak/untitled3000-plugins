@@ -32,10 +32,11 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
+# plugin API 1.7 (View.point_of, which the formatter tests use): editor 0.8.1. Earlier:
 # plugin API 1.4 (trusted folders: ctx.is_trusted, the trust_changed event, settings of the
 # scope "machine"; 1.3: file watching, debug sessions, diagnostics, host services, tree
-# views, completion providers, preview layout, settings writes, file dialogs): editor 0.6.0
-untitled3000 = { git = "https://github.com/mstaniszczak/untitled3000", tag = "v0.6.0" }
+# views, completion providers, preview layout, settings writes, file dialogs) from 0.6.0
+untitled3000 = { git = "https://github.com/mstaniszczak/untitled3000", tag = "v0.8.1" }
 
 [dependency-groups]
 dev = [
