@@ -243,3 +243,40 @@ built with Python), found via `cpp.debug.gdb_path`, `"debuggerPath"` in the conf
 
 The gdb adapter has not been tried with a real gdb yet (there is none on the development
 machine); treat it as experimental. On Windows lldb-dap is the tested one.
+
+## Notes for developers
+
+Moved here from the editor's developer guide with the code (0.10.0).
+
+**Python DLL (Windows).** LLVM's Windows `liblldb.dll` imports `python310.dll` (LLVM 21.1.4;
+the version changes with LLVM releases) — without it `lldb-dap.exe` exits with
+0xC0000135 before speaking DAP (bash: "error while loading shared libraries"). The start hook
+reads `liblldb.dll`'s PE import table (`toolchain.pe_imports`, headers + import
+directory only), then looks for the DLL: `cpp.debug.lldb_python_dir` (only
+there when set) → `PATH` (nothing to do) → `%LOCALAPPDATA%/Programs/Python/Python3XY`,
+`%ProgramFiles%/Python3XY` (not `C:/Python3XY`: any user can create a folder at the root of `C:`), uv-managed `%APPDATA%/uv/python/cpython-3.XY.*`,
+pyenv-win, Scoop. Found → prepended to the adapter's `PATH`, and `PYTHONHOME` is set when the
+folder is a regular install (`Lib/os.py`; an embeddable one with `python3XY._pth` finds its
+zip itself). Not found → a `HookError` naming the DLL and the setting. Verified with an
+embeddable 3.10; a python.org 3.10 install is the documented route for users.
+
+**Debug info on Windows** (verified with lldb-dap 21.1.4, all stop at line breakpoints,
+show locals / struct children / `std::string`, evaluate, step, exit code):
+
+| Build | Debug info | Notes |
+|---|---|---|
+| `clang++ -g -O0` (MSVC target, link.exe) | CodeView → PDB | CMake + Ninja + clang default (`-g -Xclang -gcodeview`); CRT frames named |
+| `clang-cl /Z7 /Od` | PDB | same |
+| `cl /Zi /Od /EHsc` (MSVC) | PDB | same; lldb's native PDB reader handles MSVC PDBs |
+| `clang++ -g -gdwarf -O0 -fuse-ld=lld` | DWARF in the PE | works, has column info; CRT frames without names (no DWARF for them) |
+
+Limits seen with the MSVC STL (lldb 21 has no formatters for it beyond `std::string`):
+`std::vector` shows `size=0` and no children, member calls (`v.size()`) fail ("couldn't look
+up symbols"), `pts[1]` is an "ambiguous operator[]"; raw members work
+(`v._Mypair._Myval2._Myfirst[1]`, `` `parray 3 … ``). Evaluating some expressions prints
+NativePDB "does not have a complete definition" warnings as `important` output. Program
+output arrives as `console` output events (no `runInTerminal`). lldb's `repl` evaluation
+treats a leading backtick as an lldb command (`` `bt ``). lldb-dap 21 **ignores `noDebug`**
+(Run Without Debugging still stopped at breakpoints), so `DebugSession` sends no
+breakpoints, function breakpoints or exception filters at all when the launch arguments
+have `noDebug` (for every adapter: debugpy needs none either).
