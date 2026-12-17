@@ -27,15 +27,28 @@ from __future__ import annotations
 '''
 
 
+# Languages that moved out of the editor's syntax table into language packs (editor 0.10): a
+# plugin cannot read a pack's comment tokens at run time, so they are listed here, as the
+# pack declares them: id -> (line comment or None, block comment or None).
+PACK_SYNTAXES: dict[str, tuple[str | None, tuple[str, str] | None]] = {
+    "cpp": ("//", ("/*", "*/")),
+}
+
+
 def render() -> str:
     line: list[str] = []
     block: list[str] = []
-    for s in sorted(SYNTAXES, key=lambda s: s.id):
-        if s.line_comment:
-            line.append(f"    {json.dumps(s.id)}: {json.dumps(s.line_comment)},\n")
-        elif s.block_comment:
-            a, b = (json.dumps(t) for t in s.block_comment)
-            block.append(f"    {json.dumps(s.id)}: ({a}, {b}),\n")
+    table: dict[str, tuple[str | None, tuple[str, str] | None]] = {
+        s.id: (s.line_comment, s.block_comment) for s in SYNTAXES
+    }
+    for pack_id, tokens in PACK_SYNTAXES.items():
+        table.setdefault(pack_id, tokens)
+    for sid, (line_comment, block_comment) in sorted(table.items()):
+        if line_comment:
+            line.append(f"    {json.dumps(sid)}: {json.dumps(line_comment)},\n")
+        elif block_comment:
+            a, b = (json.dumps(t) for t in block_comment)
+            block.append(f"    {json.dumps(sid)}: ({a}, {b}),\n")
     return (
         HEADER
         + "LINE: dict[str, str] = {\n"
