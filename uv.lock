@@ -536,8 +536,8 @@ wheels = [
 
 [[package]]
 name = "untitled3000"
-version = "0.6.0"
-source = { git = "https://github.com/mstaniszczak/untitled3000?tag=v0.6.0#9d8322c47944053f4a3c070c3a02817b1fecfab6" }
+version = "0.10.0.dev0"
+source = { editable = "../untitled-worktrees/0100-lp3-cpp-pack" }
 dependencies = [
     { name = "debugpy", marker = "sys_platform == 'never'" },
     { name = "linkify-it-py", marker = "sys_platform == 'never'" },
@@ -554,6 +554,34 @@ dependencies = [
     { name = "watchdog", marker = "sys_platform == 'never'" },
     { name = "websockets", marker = "sys_platform == 'never'" },
     { name = "wxpython", marker = "sys_platform == 'never'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "debugpy", specifier = ">=1.8.22" },
+    { name = "linkify-it-py", specifier = ">=2.2.0" },
+    { name = "markdown-it-py", specifier = ">=4.3.0" },
+    { name = "mdit-py-plugins", specifier = ">=0.7.0" },
+    { name = "mpremote", specifier = ">=1.29.0" },
+    { name = "pathspec", specifier = ">=1.1.1" },
+    { name = "platformdirs", specifier = ">=4.14" },
+    { name = "pygments", specifier = ">=2.21.0" },
+    { name = "pywinpty", marker = "sys_platform == 'win32'", specifier = ">=3.1.2" },
+    { name = "rapidfuzz", specifier = ">=3.14" },
+    { name = "regex", specifier = ">=2026.11.30" },
+    { name = "send2trash", specifier = ">=2.2.0" },
+    { name = "watchdog", specifier = ">=7.1.1" },
+    { name = "websockets", specifier = ">=17.4" },
+    { name = "wxpython", specifier = ">=4.3.2" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "basedpyright", specifier = ">=1.40" },
+    { name = "lsprotocol", specifier = ">=2025.0.0" },
+    { name = "pyinstaller", specifier = ">=6.22.3" },
+    { name = "pytest", specifier = ">=9.2" },
+    { name = "ruff", specifier = ">=0.17" },
 ]
 
 [[package]]
@@ -600,7 +628,7 @@ dev = [
     { name = "tree-sitter-go", specifier = ">=0.25" },
     { name = "tree-sitter-python", specifier = ">=0.25" },
     { name = "tree-sitter-rust", specifier = ">=0.24" },
-    { name = "untitled3000", git = "https://github.com/mstaniszczak/untitled3000?tag=v0.6.0" },
+    { name = "untitled3000", editable = "../untitled-worktrees/0100-lp3-cpp-pack" },
 ]
 
 [[package]]
