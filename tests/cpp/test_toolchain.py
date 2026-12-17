@@ -32,18 +32,32 @@ def _exe(folder: Path, name: str) -> Path:
     return p
 
 
-def test_a_configured_program(tmp_path: Path) -> None:
+def test_a_configured_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def find(name: str) -> str | None:
+        asked.append(name)
+        return str(cross) if name == "xtensa-esp32-elf-gdb" else None
+
     tool = _exe(tmp_path / "bin", "gdb")
-    found = configured_program(str(tool), search_path="")
+    found = configured_program(str(tool), None, find)
     assert found is not None and Path(found) == tool
-    rel = configured_program("bin/" + tool.name, tmp_path, search_path="")
+    rel = configured_program("bin/" + tool.name, tmp_path, find)
     assert rel is not None and Path(rel) == tool
-    # a bare name is looked up on PATH (a cross gdb such as xtensa-esp32-elf-gdb)
+    # without a project a relative path would depend on the editor's current folder
+    monkeypatch.chdir(tmp_path)
+    assert configured_program("bin/" + tool.name, None, find) is None
+    if IS_WINDOWS:  # ".exe" may be left out
+        assert configured_program(str(tmp_path / "bin" / "gdb"), None, find) == str(tool)
+    # a bare name goes to the editor's lookup (a cross gdb such as xtensa-esp32-elf-gdb),
+    # never to the current folder
     cross = _exe(tmp_path / "esp", "xtensa-esp32-elf-gdb")
-    found = configured_program("xtensa-esp32-elf-gdb", search_path=str(cross.parent))
+    _exe(tmp_path, "gdb")  # in the current folder: not found by name
+    found = configured_program("xtensa-esp32-elf-gdb", None, find)
     assert found is not None and Path(found) == cross
-    assert configured_program("xtensa-esp32-elf-gdb", search_path="") is None
-    assert configured_program(str(tmp_path / "nope" / "gdb")) is None  # not a fallback
+    assert configured_program("gdb", None, find) is None
+    assert asked == ["xtensa-esp32-elf-gdb", "gdb"]
+    assert configured_program(str(tmp_path / "nope" / "gdb"), None, find) is None
 
 
 @pytest.mark.skipif(not IS_WINDOWS, reason="Windows install folders")

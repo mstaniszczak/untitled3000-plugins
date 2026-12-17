@@ -6,8 +6,8 @@ program path, and the Python DLL that LLVM's lldb needs on Windows.
   Command Line Tools, Debian/Ubuntu ``/usr/lib/llvm-N/bin`` (newest first). The hooks give
   them to the editor as ``search_dirs`` (searched after ``PATH``).
 * :func:`configured_program` — a program path from a setting or ``"debuggerPath"``: a path
-  with a folder part is used as it is (relative: to the project), a bare name is looked up
-  on ``PATH``.
+  with a folder part is used as it is (relative: to the project), a bare name goes to the
+  editor's own lookup (``start.find_program``: never the current folder).
 
 **lldb and Python on Windows.** The LLVM Windows release links ``liblldb.dll`` against a
 specific CPython DLL (LLVM 21: ``python310.dll``); without it on the DLL search path
@@ -23,10 +23,9 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import struct
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import BinaryIO
 
@@ -86,20 +85,37 @@ def _versioned_dirs(parent: Path, prefix: str, sub: str) -> list[Path]:
 
 
 def configured_program(
-    configured: str, root: Path | None = None, *, search_path: str | None = None
+    configured: str, root: Path | None, find_program: Callable[..., str | None]
 ) -> str | None:
     """The full path of a configured program (a setting, ``"debuggerPath"``), or ``None``
-    when it is not there: a path with a folder part is used as it is (relative: to
-    ``root``), a bare name is looked up on ``PATH`` (``search_path`` overrides it). Not a
-    fallback: a configured program that is missing is ``None``."""
-    p = Path(os.path.expandvars(os.path.expanduser(configured)))
-    if os.path.dirname(configured):
-        if not p.is_absolute() and root is not None:
-            p = root / p
-        return shutil.which(str(p))
-    if search_path is None:
-        search_path = os.environ.get("PATH", "")
-    return shutil.which(configured, path=search_path) if search_path else None
+    when it is not there. A path with a folder part is used as it is (relative: to
+    ``root``; without a project a relative one is not used — it would depend on the
+    editor's current folder); on Windows ``.exe`` / ``PATHEXT`` may be left out. A bare
+    name goes to ``find_program`` (the editor's lookup, ``start.find_program``), never to
+    the current folder. Not a fallback: a configured program that is missing is ``None``."""
+    expanded = os.path.expandvars(os.path.expanduser(configured))
+    if not os.path.dirname(expanded):
+        return find_program(expanded)
+    p = Path(expanded)
+    if not p.is_absolute():
+        if root is None:
+            return None
+        p = root / p
+    return _executable(p)
+
+
+def _executable(p: Path) -> str | None:
+    """``p`` (absolute) when it is an executable file; on Windows also ``p`` + an extension
+    of ``PATHEXT`` when ``p`` has none of them."""
+    candidates = [p]
+    if IS_WINDOWS:
+        exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
+        if p.suffix.upper() not in {e.upper() for e in exts}:
+            candidates += [p.with_name(p.name + e.lower()) for e in exts]
+    for c in candidates:
+        if c.is_file() and os.access(c, os.X_OK):
+            return str(c)
+    return None
 
 
 # == PE imports (which python3XY.dll does liblldb.dll need?) ===================================

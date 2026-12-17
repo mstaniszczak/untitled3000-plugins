@@ -186,7 +186,7 @@ def _string(args: Mapping[str, Any], key: str) -> str | None:
 
 def _find_adapter(start: api.AdapterStart, native: Native, configured: str | None) -> str:
     if configured:
-        exe = toolchain.configured_program(configured, start.root)
+        exe = toolchain.configured_program(configured, start.root, start.find_program)
         if exe is None:
             raise api.HookError(
                 f"{start.label}: {configured} not found (cpp.{native.setting} / debuggerPath)"
