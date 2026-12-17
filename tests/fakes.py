@@ -547,7 +547,7 @@ class FakeSettings(api.Settings):
         self.write_log: list[tuple[str, str, Any, str]] = []  # (op, key, value, scope)
         self.inspected: list[str] = []
 
-    def schema(self) -> list[FakeSettingInfo]:
+    def schema(self) -> list[Any]:  # FakeSettingInfo stands in for api.SettingInfo
         return list(self._schema)
 
     def get(self, key: str, default: Any = None, *, syntax: str | None = None) -> Any:
