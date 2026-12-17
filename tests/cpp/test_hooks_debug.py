@@ -216,6 +216,24 @@ def test_lldb_dap_attach_arguments(tmp_path: Path) -> None:
     )
     assert gone is not None and dict(gone.env) == {"X": None}
     assert "env" not in gone.arguments and "cwd" not in gone.arguments
+    # a relative "program" starts at "cwd" (itself relative to the project), as in 0.9
+    sub = lldb_start(
+        _start(
+            {"request": "attach", "program": "app", "cwd": "build", "waitFor": True},
+            settings=settings,
+            root=tmp_path,
+        )
+    )
+    assert sub is not None and sub.arguments["program"] == str(tmp_path / "build" / "app")
+    assert "cwd" not in sub.arguments
+
+
+def test_a_launch_never_passes_a_pid(tmp_path: Path) -> None:
+    exe = _tool(tmp_path / "llvm", "lldb-dap")
+    prog = _program(tmp_path)
+    out = lldb_start(_start({"program": str(prog), "pid": 3, "processId": 4, "debuggerPath": exe}))
+    assert out is not None
+    assert "pid" not in out.arguments and "processId" not in out.arguments
 
 
 def test_gdb(tmp_path: Path) -> None:

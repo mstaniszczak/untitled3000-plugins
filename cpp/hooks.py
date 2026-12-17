@@ -206,11 +206,21 @@ def _base(start: api.AdapterStart) -> str | None:
     return str(Path(start.file).parent) if start.file else None
 
 
-def _launch_arguments(start: api.AdapterStart, args: dict[str, Any]) -> dict[str, Any]:
+def _cwd(start: api.AdapterStart, args: Mapping[str, Any]) -> str | None:
+    """``"cwd"`` made absolute (relative: to the project, else the file's folder), or that
+    base folder when the configuration has none."""
     base = _base(start)
     cwd = _string(args, "cwd") or base
     if cwd and base and not os.path.isabs(cwd):
         cwd = os.path.join(base, cwd)
+    return cwd
+
+
+def _launch_arguments(start: api.AdapterStart, args: dict[str, Any]) -> dict[str, Any]:
+    args.pop("pid", None)  # attach only: never sent with a launch (as in 0.9)
+    args.pop("processId", None)
+    base = _base(start)
+    cwd = _cwd(start, args)
     program = _string(args, "program")
     if not program:
         raise api.HookError('needs "program" (the executable to debug)')
@@ -245,15 +255,15 @@ def _launch_arguments(start: api.AdapterStart, args: dict[str, Any]) -> dict[str
 def _attach_arguments(start: api.AdapterStart, args: dict[str, Any]) -> dict[str, Any]:
     pid = _pid(args.pop("pid", args.pop("processId", None)))
     args.pop("processId", None)
+    cwd = _cwd(start, args)  # a relative "program" starts there, as for a launch
     for key in ("args", "cwd", "stopOnEntry"):  # launch only
         args.pop(key, None)
     if pid is not None:
         args["pid"] = pid
     program = _string(args, "program")
     if program:
-        base = _base(start)
-        if not os.path.isabs(program) and base:
-            program = os.path.join(base, program)
+        if not os.path.isabs(program) and cwd:
+            program = os.path.join(cwd, program)
         args["program"] = program_path(os.path.normpath(program), start.os)
     return args
 
