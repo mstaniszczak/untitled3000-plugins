@@ -287,3 +287,19 @@ treats a leading backtick as an lldb command (`` `bt ``). lldb-dap 21 **ignores 
 (Run Without Debugging still stopped at breakpoints), so `DebugSession` sends no
 breakpoints, function breakpoints or exception filters at all when the launch arguments
 have `noDebug` (for every adapter: debugpy needs none either).
+
+## Tests
+
+- `tests/cpp/`: the hooks, the project and toolchain helpers, the command and the manifest,
+  with fakes. They run with `uv run pytest`.
+- `editor_tests/test_cpp_real_tools.py`: the hooks inside the editor's LSP and debug
+  services against the real clangd and lldb-dap, without windows (skipped without the
+  tools; on Windows lldb-dap needs its Python DLL, see above, or `U3K_TEST_LLDB_PYTHON_DIR`).
+  `editor_tests/test_cpp_in_editor.py`: the pack in the running editor (GUI). Both run from
+  an editor checkout with editor 0.10.0:
+
+  ```
+  cd <editor checkout>
+  uv run python -m pytest -p tests.conftest -c <this repo>/editor_tests/pytest.ini \
+      <this repo>/editor_tests/test_cpp_real_tools.py
+  ```
