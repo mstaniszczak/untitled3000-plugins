@@ -55,6 +55,9 @@ def test_ids_and_keys_of_editor_0_9_keep_working() -> None:
         "clangd.path", "clangd.args", "clangd.query_driver",
         "debug.lldb_dap_path", "debug.lldb_python_dir", "debug.gdb_path",
     }  # fmt: skip
+    (fmt,) = c["formatters"]  # new in 0.10 (Format: Format File); clangd formats too
+    assert fmt["name"] == "clang-format" and fmt["languages"] == ["cpp"]
+    assert fmt["on_save"] is False and "trusted_only" not in fmt  # untrusted: clangd only
     (cmd,) = c["commands"]
     assert cmd["id"] == "cpp.switch_header_source"
     assert cmd["aliases"] == ["lsp.switch_header_source"]

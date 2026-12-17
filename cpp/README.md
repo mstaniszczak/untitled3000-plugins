@@ -130,7 +130,14 @@ The clangd settings change clangd's command line, so clangd restarts when you ch
 (turn it off with `"enabled": false`; a `command` you set there is kept and the settings
 above are added to it). clangd also runs in folders you have not trusted, as before: it
 only reads the project's files there, and the programs it may run are your own settings.
-Formatting uses the project's `.clang-format` file (LLVM style without one).
+Formatting uses the project's `.clang-format` file (LLVM style without one): **LSP: Format
+Document** asks clangd, **Format: Format File** runs the pack's `clang-format` formatter
+(not on save unless you set `"format": {"formatters": {"clang-format": {"on_save": true}}}`).
+Unlike clangd, the formatter is not looked up in the LLVM install folders: `clang-format`
+must be on `PATH`, or set `format.formatters.clang-format.command` to its full path
+(`["C:/Program Files/LLVM/bin/clang-format.exe", "--assume-filename=${file}"]`). Like
+every formatter it runs only for files of a trusted folder; clangd's formatting works in
+any folder.
 
 **Your own clangd entry under another name** (`"lsp": {"servers": {"clangd18": {"command":
 ["clangd-18"], …}}}`) gets none of the above (no flags from the settings, no

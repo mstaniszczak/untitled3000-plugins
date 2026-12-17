@@ -2,7 +2,7 @@
   "name": "cpp",
   "display_name": "C / C++",
   "version": "0.1.0",
-  "description": "C and C++: highlighting, clangd (problems, completion, go to definition, rename, formatting), Switch Header / Source, and debugging with lldb-dap or gdb.",
+  "description": "C and C++: highlighting, clangd (problems, completion, go to definition, rename, formatting), Switch Header / Source, debugging with lldb-dap or gdb, and a clang-format formatter.",
   "author": "Marcin Staniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
@@ -70,6 +70,16 @@
           "fold.preprocessor": "1",
           "fold.comment": "1"
         }
+      }
+    ],
+    "formatters": [
+      {
+        "name": "clang-format",
+        "title": "clang-format",
+        "languages": ["cpp"],
+        "command": ["clang-format", "--assume-filename=${file}"],
+        "on_save": false,
+        "install_hint": "install LLVM and put its bin folder on PATH, or set format.formatters.clang-format.command to the full path of clang-format"
       }
     ],
     "lsp_servers": [

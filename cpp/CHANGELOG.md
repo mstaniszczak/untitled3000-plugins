@@ -28,3 +28,6 @@ All notable changes to this plugin are documented here. The format follows
   launch templates (the program the project builds suggested) and the commented starter
   `launch.json` (with the ESP32 / OpenOCD gdb example).
 - Relative `program` / `cwd` without a project start at the active file's folder.
+- A `clang-format` formatter for **Format: Format File** (new with editor 0.10; not on save
+  by default). It is found on `PATH` (not in LLVM's folders: formatters have no search
+  folders) or through `format.formatters.clang-format.command`.
