@@ -40,7 +40,9 @@ def se_home(tmp_path: Path) -> Path:
         data / "plugins" / "settings_editor",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    (data / "plugins.json").write_text(json.dumps({"settings_editor": {"enabled": True}}))
+    # put there by hand: the permission an install would ask for is granted in plugins.json
+    entry = {"enabled": True, "permissions": ["settings.write_any"]}
+    (data / "plugins.json").write_text(json.dumps({"settings_editor": entry}))
     config = home / "config"
     config.mkdir(parents=True)
     (config / "settings.jsonc").write_text(SETTINGS, encoding="utf-8")
