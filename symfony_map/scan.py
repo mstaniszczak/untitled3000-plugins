@@ -212,69 +212,170 @@ def read_text(path: Path, root: Path | None = None) -> str:
 
 
 # == routes ====================================================================================
-def default_route_name(fqcn: str, method: str) -> str:
-    """The name Symfony gives a route without one (``AttributeClassLoader``)."""
+def default_route_name(fqcn: str, method: str, index: int = 0) -> str:
+    """The name Symfony's attribute loader gives a route without one: the class and method,
+    lower case; ``_1``, ``_2`` ... for the later unnamed routes of the same method; the
+    ``(bundle|controller)_`` parts and a method suffix ``Action`` / ``_action`` dropped."""
     name = (fqcn.replace("\\", "_") + "_" + method).lower()
+    if index > 0:
+        name += f"_{index}"
     name = re.sub(r"(bundle|controller)_", "_", name)
-    name = re.sub(r"action(_\d+)?$", r"\1", name)
+    if method.endswith(("Action", "_action")):
+        name = re.sub(r"action(_\d+)?$", r"\1", name)
     return name.replace("__", "_")
 
 
-_MAPPED = re.compile(r"\{(\w+):\w+\}")
+def normalize_path(path: str) -> str:
+    """A path as ``debug:router`` prints it: ``{id<\\d+>}``, ``{id?5}``, ``{id:post}`` are
+    ``{id}``. One pass; braces inside a requirement (``<\\d{4}>``) are balanced."""
+    out: list[str] = []
+    i, n = 0, len(path)
+    while i < n:
+        if path[i] != "{":
+            out.append(path[i])
+            i += 1
+            continue
+        depth, j = 0, i
+        while j < n:
+            depth += path[j] == "{"
+            depth -= path[j] == "}"
+            j += 1
+            if depth == 0:
+                break
+        if depth != 0:
+            out.append(path[i:])  # not closed: left as it is
+            break
+        inner = path[i + 1 : j - 1]
+        k = 0
+        while k < len(inner) and (inner[k].isalnum() or inner[k] == "_"):
+            k += 1
+        out.append("{" + inner[:k] + "}" if k else path[i:j])
+        i = j
+    return "".join(out)
 
 
 def _join(prefix: str, path: str) -> str:
     """Symfony's way: the prefix, then the path (a path of ``/`` keeps its slash:
     ``/admin/post`` + ``/`` is ``/admin/post/``)."""
     joined = prefix.rstrip("/") + ("/" + path.lstrip("/") if path else "")
-    joined = joined if joined.startswith("/") else "/" + joined
-    return _MAPPED.sub(r"{\1}", joined)  # {id:post} (entity mapping) is {id} to the router
+    return normalize_path(joined if joined.startswith("/") else "/" + joined)
 
 
 def _is_route(attr: php.Attribute) -> bool:
     return attr.short == "Route"
 
 
+def _paths(raw: str | None) -> list[tuple[str, str]]:
+    """``(locale, path)`` of a ``Route``'s path: a string, or ``['en' => '/about', 'nl' =>
+    '/over']`` (a localized route: one route per locale)."""
+    if raw is None:
+        return [("", "")]
+    raw = raw.strip()
+    if raw.startswith("[") and "=>" in raw:
+        out = []
+        for part in php.split_top(raw[1:-1].rstrip().rstrip("]") if raw.endswith("]") else raw[1:]):
+            key, arrow, value = part.partition("=>")
+            locale, path = php.string(key), php.string(value)
+            if arrow and locale is not None and path is not None:
+                out.append((locale, path))
+        return out or [("", "")]
+    text = php.strings(raw)
+    return [("", text[0] if text else (php.string(raw) or ""))]
+
+
+def _at(paths: list[tuple[str, str]], locale: str) -> str:
+    for loc, path in paths:
+        if loc in ("", locale):
+            return path
+    return ""
+
+
+@dataclass(slots=True)
+class _ClassState:
+    attrs: list[php.Attribute] = field(default_factory=list)  # its class-level #[Route]
+    routed: int = 0  # routes its methods declared
+    unnamed: dict[str, int] = field(default_factory=dict)  # per method: default names given
+    at: int = 0  # offset of the class
+
+
 def routes_in(text: str, file: str = "") -> list[Route]:
-    """The routes ``#[Route]`` attributes of one PHP file declare."""
+    """The routes ``#[Route]`` attributes of one PHP file declare: the methods' (with the class
+    attribute's path and name prefix), localized paths (one route per locale, ``name.locale``)
+    and an invokable controller whose only routes are the class's own."""
     if "#[" not in text or "Route" not in text:
         return []
     namespace = php.namespace_of(text)
     out: list[Route] = []
     declared = php.classes(text)
     starts = [at for _, at in declared]
-    prefixes: dict[str, tuple[str, str, tuple[str, ...]]] = {}  # class → path, name, methods
-    for attr in php.attributes(text):
-        if attr.target.kind == "class":
-            if _is_route(attr):
-                prefixes[attr.target.name] = (
-                    php.string(attr.get("path", 0)) or "",
-                    php.string(attr.get("name", 1)) or "",
-                    tuple(m.upper() for m in php.strings(attr.get("methods"))),
+    states: dict[str, _ClassState] = {name: _ClassState(at=at) for name, at in declared}
+
+    def emit(
+        cls: str,
+        attr: php.Attribute,
+        method: str,
+        prefix: php.Attribute | None,
+        line: int,
+        state: _ClassState,
+    ) -> None:
+        fqcn = f"{namespace}\\{cls}" if namespace else cls
+        pref_paths = _paths(prefix.get("path", 0)) if prefix else [("", "")]
+        prefix_name = (php.string(prefix.get("name", 1)) or "") if prefix else ""
+        prefix_methods = (
+            tuple(m.upper() for m in php.strings(prefix.get("methods"))) if prefix else ()
+        )
+        paths = _paths(attr.get("path", 0))
+        name = php.string(attr.get("name", 1))
+        if name is None:
+            index = state.unnamed.get(method, 0)  # Symfony counts per method
+            name = default_route_name(fqcn, method, index)
+            state.unnamed[method] = index + 1
+        methods = tuple(m.upper() for m in php.strings(attr.get("methods"))) or prefix_methods
+        locales = [loc for loc, _ in paths if loc] or [loc for loc, _ in pref_paths if loc] or [""]
+        for loc in locales:
+            out.append(
+                Route(
+                    name=prefix_name + name + (f".{loc}" if loc else ""),
+                    path=_join(_at(pref_paths, loc), _at(paths, loc)),
+                    methods=methods,
+                    controller=fqcn if method == "__invoke" else f"{fqcn}::{method}",
+                    file=file,
+                    line=line,
                 )
+            )
+
+    for attr in php.attributes(text):
+        if not _is_route(attr):
+            continue
+        if attr.target.kind == "class":
+            if attr.target.name in states:
+                states[attr.target.name].attrs.append(attr)
             continue
         k = bisect_left(starts, attr.offset) - 1
         cls = declared[k][0] if k >= 0 else ""
-        if attr.target.kind != "method" or not _is_route(attr) or not cls:
+        if attr.target.kind != "method" or not cls:
             continue
-        prefix_path, prefix_name, prefix_methods = prefixes.get(cls, ("", "", ()))
-        fqcn = f"{namespace}\\{cls}" if namespace else cls
+        state = states[cls]
         method = attr.target.name
-        raw_path = attr.get("path", 0)
-        paths = php.strings(raw_path) or [php.string(raw_path) or ""]
-        name = php.string(attr.get("name", 1))
-        methods = tuple(m.upper() for m in php.strings(attr.get("methods"))) or prefix_methods
         line = php.method_line(text, method)
-        out.append(
-            Route(
-                name=(prefix_name + name) if name else default_route_name(fqcn, method),
-                path=_join(prefix_path, paths[0]),
-                methods=methods,
-                controller=fqcn if method == "__invoke" else f"{fqcn}::{method}",
-                file=file,
-                line=line if line is not None else php.line_of(text, attr.offset),
-            )
+        state.routed += 1
+        emit(
+            cls,
+            attr,
+            method,
+            state.attrs[0] if state.attrs else None,
+            line if line is not None else php.line_of(text, attr.offset),
+            state,
         )
+    invokes = [at for at, name in php.function_starts(text) if name == "__invoke"]
+    for k, (cls, at) in enumerate(declared):
+        state = states[cls]
+        end = declared[k + 1][1] if k + 1 < len(declared) else len(text)
+        if state.routed or not state.attrs or not any(at < i < end for i in invokes):
+            continue
+        invoke_at = next(i for i in invokes if at < i < end)
+        for attr in state.attrs:  # the class's own routes are the __invoke method's
+            emit(cls, attr, "__invoke", None, php.line_of(text, invoke_at), state)
     return out
 
 

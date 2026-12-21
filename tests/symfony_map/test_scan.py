@@ -60,8 +60,8 @@ def test_routes_of_the_project(project: Path) -> None:
     routes = {r.name: r for r in scan.read_routes(project, *sf_args(project, "read_routes"))}
     assert sorted(routes) == [
         "app_admin_dashboard_index",
-        "app_blog_edit",
         "app_home",
+        "blog_app_blog_edit",  # the class's name prefix applies to default names too
         "blog_index",
         "blog_show",
         "health",
@@ -76,7 +76,8 @@ def test_routes_of_the_project(project: Path) -> None:
     assert Path(show.file) == project / "src/Controller/BlogController.php" and show.line == 24
     assert (routes["blog_index"].path, routes["blog_index"].methods) == ("/blog", ("GET",))
     assert (
-        routes["app_blog_edit"].path == "/blog/{id}/edit" and routes["app_blog_edit"].verbs == "ANY"
+        routes["blog_app_blog_edit"].path == "/blog/{id}/edit"
+        and routes["blog_app_blog_edit"].verbs == "ANY"
     )
     home = routes["app_home"]
     assert (home.path, home.controller, home.line) == ("/", "App\\Controller\\HomeController", 11)
@@ -154,3 +155,62 @@ def test_what_a_symfony_project_is(project: Path, tmp_path: Path) -> None:
     (plain / "composer.json").write_text("not json")
     assert not scan.is_symfony_project(plain)
     assert scan.Psr4.read(plain).roots == [("App", plain / "src")]
+
+
+PHP_ROUTES = """<?php
+namespace App\\Controller;
+
+use Symfony\\Component\\Routing\\Attribute\\Route;
+
+#[Route('/inv', name: 'invoke_it', methods: ['POST'])]
+final class InvokableController
+{
+    public function __invoke(): void {}
+}
+
+#[Route('/shop', name: 'shop_')]
+class ShopController
+{
+    #[Route('/about', name: 'about')]
+    #[Route('/about-us')]
+    #[Route('/more')]
+    public function aboutAction() {}
+
+    #[Route(path: ['en' => '/cart', 'nl' => '/winkelwagen'], name: 'cart')]
+    public function cart() {}
+
+    #[Route('/item/{id<\\d{4}>}/{page?1}/{slug:post}')]
+    public function item() {}
+
+    #[Route('/plain')]
+    public function plain_action() {}
+}
+"""
+
+
+def test_invokable_localized_default_names_and_constraints() -> None:
+    routes = {r.name: r for r in scan.routes_in(PHP_ROUTES, "f.php")}
+    inv = routes["invoke_it"]  # a class-level Route on an invokable controller
+    assert (inv.path, inv.methods, inv.controller) == (
+        "/inv",
+        ("POST",),
+        "App\\Controller\\InvokableController",
+    )
+    assert (routes["shop_cart.en"].path, routes["shop_cart.nl"].path) == (
+        "/shop/cart",
+        "/shop/winkelwagen",
+    )  # one route per locale
+    # default names: per method, "_1" for the second unnamed route of one method, the
+    # "Action" / "_action" suffix of the method dropped (only that)
+    assert "shop_app_shop_about" in routes and "shop_app_shop_about_1" in routes
+    assert "shop_app_shop_plain_" in routes and "shop_app_shop_cart.en" not in routes
+    assert routes["shop_app_shop_item"].path == "/shop/item/{id}/{page}/{slug}"
+    assert [n for n in routes if n.startswith("shop_about")] == ["shop_about"]
+
+
+def test_normalize_path() -> None:
+    assert (
+        scan.normalize_path("/a/{id<\\d+>}/{b?5}/{c:post}/{d<[a-z]{2}>}/x")
+        == "/a/{id}/{b}/{c}/{d}/x"
+    )
+    assert scan.normalize_path("/open/{x") == "/open/{x"

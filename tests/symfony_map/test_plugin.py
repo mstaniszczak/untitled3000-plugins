@@ -113,8 +113,8 @@ def test_routes_tree_and_go_to_route(project: Path) -> None:
     items = ctx.resolve(tree.provider.children(None))
     assert [i.label for i in items][:3] == [
         "app_admin_dashboard_index",
-        "app_blog_edit",
         "app_home",
+        "blog_app_blog_edit",
     ]
     show = next(i for i in items if i.id == "blog_show")
     assert (show.description, show.tooltip) == (
