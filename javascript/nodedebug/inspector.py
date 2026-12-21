@@ -83,9 +83,13 @@ async def http_get_json(host: str, port: int, path: str) -> Any:
     if len(data) > MAX_LIST_BYTES + 1024:
         raise ValueError("the inspector's list is too large")
     head, sep, body = data.partition(b"\r\n\r\n")
-    if not sep or not head.startswith(b"HTTP/1.") or head.split(b" ", 2)[1] != b"200":
+    status = head.split(b"\r\n", 1)[0].split(b" ")
+    if not sep or not status[0].startswith(b"HTTP/1.") or status[1:2] != [b"200"]:
         raise ValueError("the answer is not an inspector's list")
-    return json.loads(body.decode("utf-8"))
+    try:
+        return json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise ValueError("the answer is not an inspector's list") from None
 
 
 async def find_target(host: str, port: int) -> str:

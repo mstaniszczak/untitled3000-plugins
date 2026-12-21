@@ -18,8 +18,10 @@ import contextlib
 import json
 import logging
 import os
+import queue
 import sys
 import threading
+import time
 from collections.abc import Coroutine
 from typing import Any, BinaryIO, NoReturn
 
@@ -29,8 +31,12 @@ log = logging.getLogger(__name__)
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 
 
-#: requests answered at once, beside the one being handled
-PRIORITY = frozenset({"disconnect", "terminate"})
+#: messages waiting for the writer thread; further program output is dropped beyond this
+MAX_QUEUED = 20000
+
+#: requests answered at once, beside the one being handled (a pause must reach Node while an
+#: evaluate that never ends is still being waited for)
+PRIORITY = frozenset({"disconnect", "terminate", "pause"})
 
 
 class DapFailure(Exception):
@@ -84,7 +90,9 @@ class DapServer:
         self._in = stdin if stdin is not None else sys.stdin.buffer
         self._out = stdout if stdout is not None else sys.stdout.buffer
         self._seq = 0
-        self._write_lock = threading.Lock()
+        self._outq: queue.Queue[bytes] = queue.Queue()
+        self._writer: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._done = asyncio.Event()
@@ -92,20 +100,43 @@ class DapServer:
 
     # -- sending ------------------------------------------------------------------------
     def _send(self, message: dict[str, Any]) -> None:
-        with self._write_lock:
-            self._seq += 1
-            data = encode({"seq": self._seq, **message})
+        """Queue a message for the writer thread: a full pipe (an editor that does not read)
+        must not stall the event loop."""
+        self._seq += 1
+        data = encode({"seq": self._seq, **message})
+        if self._writer is None:
+            self._loop = asyncio.get_running_loop()
+            self._writer = threading.Thread(target=self._write_loop, daemon=True)
+            self._writer.start()
+        self._outq.put(data)
+
+    def _write_loop(self) -> None:
+        while True:
+            data = self._outq.get()
             try:
                 self._out.write(data)
                 self._out.flush()
             except (OSError, ValueError):  # the editor is gone
-                self._done.set()
+                self._outq.task_done()
+                if self._loop is not None:
+                    with contextlib.suppress(RuntimeError):
+                        self._loop.call_soon_threadsafe(self._done.set)
+                while True:  # drop the rest, so that nobody waits for it
+                    self._outq.get()
+                    self._outq.task_done()
+            self._outq.task_done()
+
+    def drain(self, seconds: float = 2.0) -> None:
+        """Wait (bounded) until what was queued is written."""
+        deadline = time.monotonic() + seconds
+        while self._outq.unfinished_tasks and time.monotonic() < deadline:
+            time.sleep(0.01)
 
     def event(self, name: str, body: dict[str, Any] | None = None) -> None:
         self._send({"type": "event", "event": name, "body": body or {}})
 
     def output(self, text: str, category: str = "console") -> None:
-        if text:
+        if text and self._outq.qsize() < MAX_QUEUED:
             self.event("output", {"category": category, "output": text})
 
     def spawn(self, coro: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
@@ -202,7 +233,9 @@ def main(server_type: type[DapServer]) -> NoReturn:
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 
     async def run() -> None:
-        code = await server_type().run()
+        server = server_type()
+        code = await server.run()
+        server.drain()
         # leave at once: the stdin thread may sit in a read the interpreter cannot interrupt,
         # and waiting for the tasks that are being cancelled could take long
         with contextlib.suppress(OSError, ValueError):

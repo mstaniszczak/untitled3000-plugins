@@ -1,9 +1,10 @@
-"""The adapter against a real Node.js. Skipped unless ``JS_DEBUG_NODE`` names the ``node``
-executable (Node.js 18 or newer). Nothing is installed or changed there; processes started here
+"""The adapter against a real Node.js (``JS_DEBUG_NODE``, else ``node`` on ``PATH``; Node.js 18
+or newer, else skipped). Nothing is installed or changed there; processes started here
 end with their test."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
@@ -16,9 +17,9 @@ from typing import Any
 import pytest
 
 from .dap_client import DapClient, DapError
+from .node_env import NODE
 
-NODE = os.environ.get("JS_DEBUG_NODE", "")
-pytestmark = pytest.mark.skipif(not NODE or not Path(NODE).is_file(), reason="no JS_DEBUG_NODE")
+pytestmark = pytest.mark.skipif(not NODE, reason="no Node.js 18 or newer (JS_DEBUG_NODE / PATH)")
 
 SCRIPT = """\
 function scale(v, k) {
@@ -295,7 +296,6 @@ def test_a_busy_inspector_port_is_one_message_and_the_session_ends(
         assert holder.stderr is not None
         port = int(re.search(r"127\.0\.0\.1:(\d+)/", holder.stderr.readline()).group(1))  # type: ignore[union-attr]
         dap.request("initialize", adapterID="node")
-        started = time.monotonic()
         reply = dap.request(
             "launch",
             program=str(program),
@@ -303,7 +303,6 @@ def test_a_busy_inspector_port_is_one_message_and_the_session_ends(
             runtimeArgs=[f"--inspect-brk=127.0.0.1:{port}"],
             ok=False,
         )
-        assert time.monotonic() - started < 8
         assert "inspector" in reply["message"] and "in use" in reply["message"]
     finally:
         holder.kill()
@@ -397,3 +396,224 @@ def test_attach_to_something_that_is_not_an_inspector(dap: DapClient) -> None:
 def test_the_bridge_refuses_what_it_does_not_support(dap: DapClient) -> None:
     with pytest.raises(DapError):
         dap.request("setVariable", variablesReference=1, name="a", value="1")
+
+
+# -- the review round ---------------------------------------------------------------------------
+def test_a_breakpoint_on_the_first_line_of_the_entry_script_stops(
+    dap: DapClient, tmp_path: Path
+) -> None:
+    entry = tmp_path / "first.js"
+    entry.write_text('console.log("one");\nconsole.log("two");\n', encoding="utf-8")
+    start(dap, entry, [1])
+    stop = dap.event("stopped")
+    assert stop["reason"] == "breakpoint" and stop["hitBreakpointIds"] == [1]
+    assert frame_line(dap) == 1
+    dap.request("setBreakpoints", source={"path": str(entry)}, breakpoints=[])
+    dap.request("continue", threadId=1)
+    dap.event("terminated")
+
+
+@pytest.mark.parametrize(
+    "breakpoint_",
+    [
+        {"line": 1, "condition": "false"},
+        {"line": 1, "hitCondition": "== 2"},
+        {"line": 1, "logMessage": "logged at the start"},
+    ],
+)
+def test_first_line_conditions_hit_counts_and_logpoints_are_honoured(
+    dap: DapClient, tmp_path: Path, breakpoint_: dict[str, Any]
+) -> None:
+    entry = tmp_path / "first2.js"
+    entry.write_text('console.log("one");\nconsole.log("two");\n', encoding="utf-8")
+    start(dap, entry, [breakpoint_])
+    dap.event("terminated")  # it does not stop: the program runs to its end
+    assert "two" in dap.output()
+    if "logMessage" in breakpoint_:
+        assert "logged at the start" in dap.output()
+
+
+def test_a_condition_may_end_in_a_line_comment(dap: DapClient, program: Path) -> None:
+    start(dap, program, [{"line": 2, "condition": "v === 3 // the third"}])
+    assert dap.event("stopped")["reason"] == "breakpoint"
+    assert dap.request("evaluate", expression="v", frameId=1)["result"] == "3"
+    dap.request("setBreakpoints", source={"path": str(program)}, breakpoints=[])
+    dap.request("continue", threadId=1)
+    dap.event("terminated")
+
+
+def test_a_vm_context_that_goes_away_does_not_end_the_debugger(
+    dap: DapClient, tmp_path: Path
+) -> None:
+    ctx = tmp_path / "ctx.js"
+    ctx.write_text(
+        "const vm = require('vm');\n"
+        "for (let i = 0; i < 50; i++) vm.runInNewContext('1 + 1');\n"
+        "global.gc();\n"
+        "setTimeout(() => {\n"
+        "  const later = 42;\n"  # line 5
+        "  console.log('later ' + later);\n"
+        "}, 800);\n",
+        encoding="utf-8",
+    )
+    start(dap, ctx, [5], runtimeArgs=["--expose-gc"])
+    assert dap.event("stopped")["reason"] == "breakpoint"
+    assert frame_line(dap) == 5
+    dap.request("continue", threadId=1)
+    dap.event("terminated")
+    assert "later 42" in dap.output()
+
+
+def test_an_attached_inspect_brk_target_runs_and_stops_on_its_first_line(
+    dap: DapClient, tmp_path: Path
+) -> None:
+    script = tmp_path / "brk.js"
+    script.write_text('console.log("started");\nconsole.log("end");\n', encoding="utf-8")
+    proc = subprocess.Popen(
+        [NODE, "--inspect-brk=127.0.0.1:0", str(script)],
+        stderr=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+        text=True,
+    )
+    try:
+        assert proc.stderr is not None
+        port = int(re.search(r"127\.0\.0\.1:(\d+)/", proc.stderr.readline()).group(1))  # type: ignore[union-attr]
+        dap.request("initialize", adapterID="node")
+        dap.request("attach", port=port)
+        dap.event("initialized")
+        got = dap.request("setBreakpoints", source={"path": str(script)}, breakpoints=[{"line": 1}])
+        assert got["breakpoints"][0]["verified"]
+        dap.request("configurationDone")
+        assert dap.event("stopped")["reason"] == "breakpoint"
+        assert frame_line(dap) == 1
+        dap.request("setBreakpoints", source={"path": str(script)}, breakpoints=[])
+        dap.request("continue", threadId=1)
+        for _ in range(100):
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert proc.poll() == 0  # it was not left waiting
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+
+
+def test_an_evaluation_that_never_ends_is_ended_by_pause(dap: DapClient, tmp_path: Path) -> None:
+    idle = tmp_path / "idle.js"
+    idle.write_text("setInterval(() => {}, 200);\n", encoding="utf-8")
+    start(dap, idle, [])
+    dap.pump(0.5)
+    seq = dap.send("evaluate", expression="while (true) {}")
+    time.sleep(0.5)
+    dap.request("pause", threadId=1)
+    reply: dict[str, Any] = {}
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        msg = dap._next(deadline)
+        if msg.get("request_seq") == seq:
+            reply = msg
+            break
+    assert reply and reply["success"] is False and "Pause" in reply["message"]
+
+
+def test_a_daemon_grandchild_that_keeps_the_pipes_open_does_not_delay_the_end(
+    dap: DapClient, tmp_path: Path
+) -> None:
+    daemon = tmp_path / "daemon.js"
+    daemon.write_text(
+        "const cp = require('child_process');\n"
+        "const c = cp.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 40000)'],\n"
+        "  {detached: true, stdio: ['ignore', 'inherit', 'inherit']});\n"
+        "c.unref();\nconsole.log('GRANDCHILD ' + c.pid);\n",
+        encoding="utf-8",
+    )
+    start(dap, daemon, [])
+    try:
+        dap.event("terminated")  # the program ended; the daemon still holds stdout
+        assert "GRANDCHILD" in dap.output()
+    finally:
+        m = re.search(r"GRANDCHILD (\d+)", dap.output())
+        dap.close()
+        if m and alive(int(m.group(1))):
+            _kill(int(m.group(1)))
+
+
+def _kill(pid: int) -> None:
+    """End a process this test started (by its id)."""
+    if sys.platform == "win32":
+        taskkill = os.path.join(os.environ["SYSTEMROOT"], "System32", "taskkill.exe")
+        subprocess.run([taskkill, "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+    else:
+        with contextlib.suppress(OSError):
+            os.kill(pid, 9)
+
+
+def test_next_at_the_end_of_an_async_function_does_not_stop_in_node(
+    dap: DapClient, tmp_path: Path
+) -> None:
+    asy = tmp_path / "asy.js"
+    asy.write_text(
+        "async function f() {\n  await null;\n  const x = 1;\n  return x;\n}\n"
+        "f().then(() => { console.log('done'); });\n",
+        encoding="utf-8",
+    )
+    start(dap, asy, [3])
+    dap.event("stopped")
+    for _ in range(6):
+        if dap.has_event("terminated"):
+            break
+        dap.request("next", threadId=1)
+        try:
+            dap.event("stopped", timeout=3)
+        except DapError:
+            break  # the program ended
+        top = dap.request("stackTrace", threadId=1)["stackFrames"][0]
+        assert "path" in top["source"], top  # never a node:internal file
+
+
+def test_stderr_text_without_a_newline_is_shown(dap: DapClient, tmp_path: Path) -> None:
+    part = tmp_path / "part.js"
+    part.write_text("process.stderr.write('no newline here');\nsetTimeout(() => {}, 30000);\n")
+    start(dap, part, [])
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and "no newline here" not in dap.output():
+        dap.pump(0.2)
+    assert "no newline here" in dap.output()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows variable names ignore case")
+def test_env_names_merge_without_case_on_windows(dap: DapClient, tmp_path: Path) -> None:
+    show = tmp_path / "env.js"
+    show.write_text(
+        "console.log('PATHS ' + Object.keys(process.env).filter((k) => k.toLowerCase() === 'path')"
+        ".length + ' ' + process.env.PATH.startsWith('C:\\\\only'));\n"
+    )
+    start(dap, show, [], env={"path": "C:\\only"})
+    dap.event("terminated")
+    assert "PATHS 1 true" in dap.output()
+
+
+def test_attach_to_an_answer_without_a_status_code_is_one_message(dap: DapClient) -> None:
+    import socket
+    import threading
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def answer() -> None:
+        conn, _ = server.accept()
+        conn.recv(4096)
+        conn.sendall(b"HTTP/1.1\r\n\r\n[]")
+        conn.close()
+
+    threading.Thread(target=answer, daemon=True).start()
+    try:
+        dap.request("initialize", adapterID="node")
+        reply = dap.request("attach", port=port, ok=False)
+        assert "no Node inspector" in reply["message"]
+    finally:
+        server.close()

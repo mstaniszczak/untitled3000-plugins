@@ -21,6 +21,8 @@ import struct
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 32 * 1024 * 1024  # one frame's payload
 MAX_MESSAGE = 64 * 1024 * 1024  # a message of several frames
+MAX_FRAGMENTS = 256  # frames of one message
+FRAGMENT_COST = 64  # counted per frame on top of its payload: many tiny ones add up
 MAX_HEADERS = 16 * 1024  # the handshake response
 OPEN_TIMEOUT = 10.0
 
@@ -169,8 +171,8 @@ class WebSocket:
                 elif opcode in (OP_TEXT, OP_BINARY, OP_CONT):
                     if (opcode == OP_CONT) != bool(parts):
                         raise WebSocketError("a frame out of order")
-                    size += len(payload)
-                    if size > self._max_message:
+                    size += len(payload) + FRAGMENT_COST
+                    if size > self._max_message or len(parts) >= MAX_FRAGMENTS:
                         raise WebSocketError("a message over the size limit")
                     parts.append(payload)
                     if fin:

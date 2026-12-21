@@ -17,6 +17,7 @@ import asyncio
 import codecs
 import contextlib
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -32,6 +33,14 @@ MAX_TEXT = 100_000  # the largest value shown as one string
 MAX_SCRIPTS = 50_000
 PRELOAD = "node_preload.js"
 MAX_ENTRY_STEPS = 8
+MAX_INTERNAL_STEPS = 12  # steps out of Node's own files after one step of the user's
+REQUEST_TIMEOUT_S = 10.0  # every inspector request
+EVALUATE_TIMEOUT_S = 60.0  # an expression of the user's may run long (Pause / Stop end it)
+PUMP_GRACE_S = 1.0  # output still read after Node itself has ended
+PARTIAL_LINE_S = 0.3  # stderr text without a newline is shown after this
+MAX_URL = 4096
+MAX_URL_TOTAL = 4_000_000
+log = logging.getLogger(__name__)
 #: lines Node prints about the inspector itself, kept out of the program's output
 _INSPECTOR_NOISE = re.compile(
     r"^(Debugger listening on ws://\S+|For help, see: https://nodejs\.org/\S+"
@@ -92,11 +101,28 @@ def describe(obj: dict[str, Any]) -> str:
     return text[:MAX_TEXT]
 
 
+def _preload_path() -> str | None:
+    """The pack's ``node_preload.js`` (next to this package), or None."""
+    preload = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), PRELOAD)
+    return preload if os.path.isfile(preload) else None
+
+
 def _preload_args() -> list[str]:
     """``--require node_preload.js``: children of the program do not inherit the inspector
-    flag (the file is next to this package)."""
-    preload = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), PRELOAD)
-    return ["--require", preload] if os.path.isfile(preload) else []
+    flag."""
+    preload = _preload_path()
+    return ["--require", preload] if preload else []
+
+
+def _int(value: object, default: int = 0) -> int:
+    """An integer from what the inspector sent; ``default`` for anything else."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return default
+    return int(value)
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def type_of(obj: dict[str, Any]) -> str:
@@ -158,9 +184,15 @@ class NodeBridge(DapServer):
         self._no_debug = False
         self._stderr_tail = ""
         self._entry_steps = 0
+        self._internal_steps = 0
+        self._main_context: int | None = None
+        self._script_chars = 0
+        self._evaluations: set[asyncio.Future[dict[str, Any]]] = set()
 
     # -- the inspector ------------------------------------------------------------------
-    async def cdp(self, method: str, **params: Any) -> dict[str, Any]:
+    async def cdp(
+        self, method: str, _timeout: float = REQUEST_TIMEOUT_S, **params: Any
+    ) -> dict[str, Any]:
         if self.ws is None:
             raise DapFailure("not connected to Node")
         self._next += 1
@@ -172,7 +204,14 @@ class NodeBridge(DapServer):
         except ws.WebSocketError:
             self._pending.pop(number, None)
             raise DapFailure("Node has ended") from None
-        return await fut
+        try:
+            return await asyncio.wait_for(fut, _timeout)
+        except TimeoutError:
+            self._pending.pop(number, None)
+            raise DapFailure(
+                f"Node did not answer {method} in {_timeout:g} s (is the program stuck? "
+                "use Pause or Stop)"
+            ) from None
 
     async def _receive(self, sock: ws.WebSocket) -> None:
         try:
@@ -181,30 +220,14 @@ class NodeBridge(DapServer):
                 if raw is None:
                     break
                 try:
-                    msg = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(msg, dict):
-                    continue
-                if "id" in msg:
-                    fut = self._pending.pop(msg["id"], None) if isinstance(msg["id"], int) else None
-                    if fut is None or fut.done():
-                        continue
-                    error = msg.get("error")
-                    if isinstance(error, dict):
-                        fut.set_exception(CdpError(str(error.get("message", "error"))))
-                    else:
-                        fut.set_result(msg.get("result") or {})
-                else:
-                    handler = getattr(
-                        self, "cdp_" + str(msg.get("method", "")).replace(".", "_"), None
-                    )
-                    if handler is not None:
-                        params = msg.get("params")
-                        handler(params if isinstance(params, dict) else {})
+                    self._dispatch(raw)
+                except Exception:  # one bad message from Node must not end the session
+                    log.exception("a malformed inspector message was dropped")
         except ws.WebSocketError as e:
             self.output(f"the inspector connection was dropped: {e}\n", "stderr")
         finally:
+            with contextlib.suppress(Exception):
+                await sock.close()
             for fut in self._pending.values():
                 if not fut.done():
                     fut.set_exception(DapFailure("Node has ended"))
@@ -212,6 +235,25 @@ class NodeBridge(DapServer):
             self.ws = None
             if self.process is None:  # attached: the connection was the session
                 self._terminate()
+
+    def _dispatch(self, raw: str) -> None:
+        msg = json.loads(raw)
+        if not isinstance(msg, dict):
+            return
+        number = msg.get("id")
+        if isinstance(number, int) and not isinstance(number, bool):
+            fut = self._pending.pop(number, None)
+            if fut is None or fut.done():
+                return
+            error = msg.get("error")
+            if isinstance(error, dict):
+                fut.set_exception(CdpError(str(error.get("message", "error"))))
+            else:
+                fut.set_result(_dict(msg.get("result")))
+        elif "id" not in msg:
+            handler = getattr(self, "cdp_" + str(msg.get("method", "")).replace(".", "_"), None)
+            if handler is not None:
+                handler(_dict(msg.get("params")))
 
     async def _connect(self, host: str, port: int, path: str) -> None:
         try:
@@ -224,9 +266,9 @@ class NodeBridge(DapServer):
             await self.cdp("Debugger.enable")
             await self.cdp("Debugger.setAsyncCallStackDepth", maxDepth=0)
             with contextlib.suppress(CdpError):
-                await self.cdp(
-                    "Debugger.setBlackboxPatterns", patterns=["^node:", "node_preload\\.js$"]
-                )
+                preload = _preload_path()
+                patterns = ["^node:", *([url_pattern(preload)] if preload else [])]
+                await self.cdp("Debugger.setBlackboxPatterns", patterns=patterns)
         except CdpError as e:
             raise DapFailure(f"the Node inspector refused to start: {e}") from None
 
@@ -260,7 +302,10 @@ class NodeBridge(DapServer):
             *[str(x) for x in args.get("args") or []],
         ]
         env = dict(os.environ)
-        for k, v in (args.get("env") or {}).items():
+        for k, v in _dict(args.get("env")).items():
+            if os.name == "nt":  # names compare without case: Path and PATH are one variable
+                for old in [e for e in env if e.casefold() == str(k).casefold()]:
+                    del env[old]
             if v is None:
                 env.pop(k, None)
             else:
@@ -333,45 +378,61 @@ class NodeBridge(DapServer):
 
     async def on_configurationDone(self, args: dict[str, Any]) -> dict[str, Any]:
         self._running = True
-        if self.ws is not None and not self._attached:
+        if self.ws is not None:  # also attached: the target may wait (--inspect-brk)
             await self.cdp("Runtime.runIfWaitingForDebugger")
         return {}
 
     async def _pump(self, stream: asyncio.StreamReader | None, category: str) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         pending = ""
-        while stream is not None:
-            data = await stream.read(8192)
-            if not data:
-                break
-            text = pending + decoder.decode(data)
-            pending = ""
-            if category == "stderr":
-                cut = text.rfind("\n") + 1
-                complete, pending = text[:cut], text[cut:]
-                found = inspector.parse_listening(complete)
-                if self._endpoint is not None and not self._endpoint.done():
-                    if found:
-                        self._endpoint.set_result(found)
-                    elif failed := _INSPECTOR_FAILED.search(complete):  # a busy port …
-                        self._endpoint.set_exception(
-                            DapFailure(
-                                f"Node could not start the inspector: {failed.group(1)[:200]}"
+        try:
+            while stream is not None:
+                try:
+                    # an unfinished stderr line is shown after a short wait
+                    data = await asyncio.wait_for(
+                        stream.read(8192), PARTIAL_LINE_S if pending else None
+                    )
+                except TimeoutError:
+                    self.output(pending, category)
+                    pending = ""
+                    continue
+                if not data:
+                    break
+                text = pending + decoder.decode(data)
+                pending = ""
+                if category == "stderr":
+                    cut = text.rfind("\n") + 1
+                    complete, pending = text[:cut], text[cut:]
+                    found = inspector.parse_listening(complete)
+                    if self._endpoint is not None and not self._endpoint.done():
+                        if found:
+                            self._endpoint.set_result(found)
+                        elif failed := _INSPECTOR_FAILED.search(complete):  # a busy port …
+                            self._endpoint.set_exception(
+                                DapFailure(
+                                    f"Node could not start the inspector: {failed.group(1)[:200]}"
+                                )
                             )
-                        )
-                # an unfinished line is held back: it may be one of the inspector's
-                text = _INSPECTOR_NOISE.sub("", complete)
-                self._stderr_tail = (self._stderr_tail + text)[-2000:]
-                if len(pending) > 65536:  # a line that never ends is passed on
-                    text, pending = text + pending, ""
-            self.output(text, category)
-        self.output(pending, category)
+                    text = _INSPECTOR_NOISE.sub("", complete)
+                    self._stderr_tail = (self._stderr_tail + text)[-2000:]
+                    if len(pending) > 65536:  # a line that never ends is passed on
+                        text, pending = text + pending, ""
+                self.output(text, category)
+        finally:
+            self.output(pending, category)
 
     async def _watch_process(self, process: asyncio.subprocess.Process) -> None:
-        await asyncio.gather(
-            self._pump(process.stdout, "stdout"), self._pump(process.stderr, "stderr")
-        )
+        pumps = [
+            asyncio.ensure_future(self._pump(process.stdout, "stdout")),
+            asyncio.ensure_future(self._pump(process.stderr, "stderr")),
+        ]
         code = await process.wait()
+        # a grandchild that keeps the pipes open (a daemon the program started) must not hold
+        # up the end of the session: what is still readable is shown, then the pumps stop
+        await asyncio.wait(pumps, timeout=PUMP_GRACE_S)
+        for pump in pumps:
+            pump.cancel()
+        await asyncio.gather(*pumps, return_exceptions=True)
         self.event("exited", {"exitCode": code})
         self._terminate()
 
@@ -381,6 +442,7 @@ class NodeBridge(DapServer):
             self.event("terminated")
 
     async def _stop_debuggee(self) -> None:
+        self._end_evaluations("ended by Stop")
         sock, self.ws = self.ws, None
         if sock is not None:
             await sock.close()  # an attached program runs on without the debugger
@@ -405,13 +467,15 @@ class NodeBridge(DapServer):
 
     # -- events from Node ---------------------------------------------------------------
     def cdp_Debugger_scriptParsed(self, p: dict[str, Any]) -> None:
-        if len(self.scripts) < MAX_SCRIPTS:
-            self.scripts[str(p.get("scriptId"))] = str(p.get("url") or "")
+        url = str(p.get("url") or "")[:MAX_URL]
+        if len(self.scripts) < MAX_SCRIPTS and self._script_chars + len(url) <= MAX_URL_TOTAL:
+            self._script_chars += len(url)
+            self.scripts[str(p.get("scriptId"))] = url
 
     def cdp_Debugger_breakpointResolved(self, p: dict[str, Any]) -> None:
         dap_id = self.dap_ids.get(str(p.get("breakpointId")))
         if dap_id is not None:
-            line = int((p.get("location") or {}).get("lineNumber", 0)) + 1
+            line = _int(_dict(p.get("location")).get("lineNumber")) + 1
             self.event(
                 "breakpoint",
                 {"reason": "changed", "breakpoint": {"id": dap_id, "verified": True, "line": line}},
@@ -424,9 +488,24 @@ class NodeBridge(DapServer):
         script = str((frames[0].get("location") or {}).get("scriptId", ""))
         return self.scripts.get(script, "").endswith(PRELOAD)
 
+    def _on_node_file(self, p: dict[str, Any]) -> bool:
+        """Did the pause land in one of Node's own files (``node:internal/…``)?"""
+        frames = p.get("callFrames")
+        if not isinstance(frames, list) or not frames:
+            return False
+        script = str(_dict(_dict(frames[0]).get("location")).get("scriptId", ""))
+        return self.scripts.get(script, "").startswith("node:")
+
     def cdp_Debugger_paused(self, p: dict[str, Any]) -> None:
         expect, self._expect = self._expect, ""
-        if expect == "entry":
+        reason = str(p.get("reason") or "")
+        raw_hits = p.get("hitBreakpoints")
+        hit_ids = [
+            self.dap_ids[b]
+            for b in (raw_hits if isinstance(raw_hits, list) else [])
+            if isinstance(b, str) and b in self.dap_ids
+        ]
+        if expect == "entry" and not hit_ids:
             if not self.args.get("stopOnEntry"):
                 self.spawn(self._quiet(self.cdp("Debugger.resume")))  # the --inspect-brk stop
                 return
@@ -437,13 +516,15 @@ class NodeBridge(DapServer):
                 self._expect = "entry"
                 self.spawn(self._quiet(self.cdp("Debugger.stepOver")))
                 return
-        reason = str(p.get("reason") or "")
-        raw_hits = p.get("hitBreakpoints")
-        hit_ids = [
-            self.dap_ids[b]
-            for b in (raw_hits if isinstance(raw_hits, list) else [])
-            if b in self.dap_ids
-        ]
+        elif expect == "entry":
+            expect = ""  # a breakpoint on the first line: the stop at the start is its hit
+        if expect == "step" and self._on_node_file(p) and self._internal_steps < MAX_INTERNAL_STEPS:
+            # a step at the end of an async function lands in Node's own code: on out of it
+            self._internal_steps += 1
+            self._expect = "step"
+            self.spawn(self._quiet(self.cdp("Debugger.stepOut")))
+            return
+        self._internal_steps = 0
         if hit_ids and reason not in ("exception", "promiseRejection"):
             counts = []
             for i in hit_ids:
@@ -493,9 +574,18 @@ class NodeBridge(DapServer):
         kind = "stderr" if p.get("type") in ("error", "warning", "assert", "trace") else "stdout"
         self.output(text + "\n", kind)
 
+    def cdp_Runtime_executionContextCreated(self, p: dict[str, Any]) -> None:
+        context = _dict(p.get("context"))
+        aux = _dict(context.get("auxData"))
+        if self._main_context is None and aux.get("isDefault", True) is not False:
+            self._main_context = _int(context.get("id"), -1)
+
     def cdp_Runtime_executionContextDestroyed(self, p: dict[str, Any]) -> None:
-        # the program is over; Node waits for the debugger to leave before it exits
-        if self.ws is not None and self.process is not None:
+        # only the main context counts (a ``vm`` context that ends is not the program): then
+        # the program is over, and Node waits for the debugger to leave before it exits
+        if _int(p.get("executionContextId"), -2) != self._main_context:
+            return
+        if self.ws is not None:
             self.spawn(self._quiet(self.ws.close()))
 
     async def _quiet(self, coro: Any) -> None:
@@ -518,7 +608,7 @@ class NodeBridge(DapServer):
         ids = self.breakpoints.setdefault(path, [])
         for bp in wanted:
             self._ids += 1
-            line = int(bp.get("line", 1))
+            line = _int(bp.get("line"), 1)
             condition = str(bp.get("condition") or "")
             hit = str(bp.get("hitCondition") or "")
             if hit and not HIT.match(hit):
@@ -530,15 +620,17 @@ class NodeBridge(DapServer):
                     }
                 )
                 continue
+            if condition:  # on its own line: a condition ending in // must not eat the bracket
+                condition = f"({condition}\n)"
             if bp.get("logMessage"):
-                log = log_expression(str(bp["logMessage"]))
-                condition = f"({condition}) && {log}" if condition else log
+                logged = log_expression(str(bp["logMessage"]))
+                condition = f"{condition} && {logged}" if condition else logged
             try:
                 resp = await self.cdp(
                     "Debugger.setBreakpointByUrl",
                     lineNumber=line - 1,
                     urlRegex=url_pattern(path),
-                    columnNumber=max(0, int(bp.get("column") or 1) - 1),
+                    columnNumber=max(0, _int(bp.get("column"), 1) - 1),
                     condition=condition,
                 )
             except CdpError as e:
@@ -549,9 +641,10 @@ class NodeBridge(DapServer):
             self.dap_ids[cdp_id] = self._ids
             if hit:
                 self.hit_conditions[self._ids] = hit
-            locations = resp.get("locations") or []
+            locations = resp.get("locations")
+            locations = locations if isinstance(locations, list) else []
             if locations:
-                line = int(locations[0].get("lineNumber", line - 1)) + 1
+                line = _int(_dict(locations[0]).get("lineNumber"), line - 1) + 1
             # a file Node has not loaded yet is bound when it is (breakpointResolved)
             out.append(
                 {"id": self._ids, "verified": bool(locations) or not self._running, "line": line}
@@ -570,6 +663,7 @@ class NodeBridge(DapServer):
         if self.ws is None:
             raise DapFailure("not connected to Node")
         self._expect = expect
+        self._internal_steps = 0
         # not awaited: Node's "resumed" / "paused" events can come before its answer, and
         # the editor must have this request's response before the events it leads to
         self.spawn(self._quiet(self.cdp(method)))
@@ -588,7 +682,17 @@ class NodeBridge(DapServer):
         return await self._go("Debugger.stepOut", "step")
 
     async def on_pause(self, args: dict[str, Any]) -> dict[str, Any]:
+        if self._evaluations:
+            # an expression that does not end: stop it, so that the pause can happen
+            self._end_evaluations("ended by Pause")
+            self.spawn(self._quiet(self.cdp("Runtime.terminateExecution")))
         return await self._go("Debugger.pause", "pause")
+
+    def _end_evaluations(self, why: str) -> None:
+        for fut in list(self._evaluations):
+            if not fut.done():
+                fut.set_exception(DapFailure(f"the evaluation was {why}"))
+        self._evaluations.clear()
 
     # -- inspection ---------------------------------------------------------------------
     async def on_threads(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -610,11 +714,12 @@ class NodeBridge(DapServer):
             {
                 "id": i + 1,
                 "name": f.get("functionName") or "(anonymous)",
-                "line": int((f.get("location") or {}).get("lineNumber", 0)) + 1,
-                "column": int((f.get("location") or {}).get("columnNumber", 0)) + 1,
+                "line": _int(_dict(f.get("location")).get("lineNumber")) + 1,
+                "column": _int(_dict(f.get("location")).get("columnNumber")) + 1,
                 "source": self._source(f),
             }
             for i, f in enumerate(self.frames)
+            if isinstance(f, dict)
         ]
         start = int(args.get("startFrame") or 0)
         levels = int(args.get("levels") or 0)
@@ -716,16 +821,36 @@ class NodeBridge(DapServer):
             "silent": True,
             "throwOnSideEffect": hover,  # a hover never runs code that changes something
         }
+        waiter: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._evaluations.add(waiter)
         try:
             if args.get("frameId") is not None:
                 frame = self._frame(args.get("frameId"))
-                resp = await self.cdp(
-                    "Debugger.evaluateOnCallFrame", callFrameId=frame["callFrameId"], **common
+                call = self.cdp(
+                    "Debugger.evaluateOnCallFrame",
+                    EVALUATE_TIMEOUT_S,
+                    callFrameId=frame["callFrameId"],
+                    **common,
                 )
             else:
-                resp = await self.cdp("Runtime.evaluate", **common, replMode=not hover)
+                call = self.cdp(
+                    "Runtime.evaluate", EVALUATE_TIMEOUT_S, **common, replMode=not hover
+                )
+            task = asyncio.ensure_future(call)
+            try:
+                await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                if not task.done():
+                    task.cancel()
+            if waiter.done() and waiter.exception() is not None:
+                raise waiter.exception()  # type: ignore[misc]
+            resp = task.result()
         except CdpError as e:
             raise DapFailure(str(e)) from None
+        finally:
+            self._evaluations.discard(waiter)
+            if not waiter.done():
+                waiter.cancel()
         details = resp.get("exceptionDetails")
         if details:
             exc = details.get("exception") or {}
