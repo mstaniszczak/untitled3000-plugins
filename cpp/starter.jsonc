@@ -1,0 +1,26 @@
+    {
+      "name": "C++: Launch program (lldb-dap)",
+      "type": "lldb-dap", // LLVM's lldb-dap (setting cpp.debug.lldb_dap_path); or "gdb" (GDB 14+)
+      "request": "launch",
+      "program": "${workspaceFolder}/${value:program}", // built with debug info (-g / /Zi)
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      // "build": "cmake --build build", // run before every launch; a failed build stops here
+      // "env": {"MY_VAR": "1"},
+      // "stopOnEntry": true, // stop at the program's entry point
+      // "initCommands": ["settings set target.max-children-count 512"], // lldb commands
+    },
+    {
+      "name": "C++: Attach to process (lldb-dap)",
+      "type": "lldb-dap",
+      "request": "attach",
+      "pid": "${input:pid}", // asked when it starts
+    },
+    // {
+    //   "name": "ESP32: attach over OpenOCD (gdb)",
+    //   "type": "gdb", // gdb --interpreter=dap (GDB 14+ built with Python)
+    //   "request": "attach",
+    //   "debuggerPath": "xtensa-esp32-elf-gdb",
+    //   "program": "${workspaceFolder}/build/app.elf",
+    //   "target": "localhost:3333", // gdb "target remote"
+    // },

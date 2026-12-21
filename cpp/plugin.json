@@ -1,0 +1,305 @@
+{
+  "name": "cpp",
+  "display_name": "C / C++",
+  "version": "0.1.0",
+  "description": "C and C++: highlighting, clangd (problems, completion, go to definition, rename, formatting), Switch Header / Source, debugging with lldb-dap or gdb, and a clang-format formatter.",
+  "author": "Marcin Staniszczak",
+  "entry": "main:activate",
+  "min_editor_version": "0.10.0",
+  "contributes": {
+    "languages": [
+      {
+        "id": "cpp",
+        "name": "C++",
+        "extensions": [
+          "c",
+          "cc",
+          "cpp",
+          "cxx",
+          "h",
+          "hh",
+          "hpp",
+          "hxx",
+          "ino"
+        ],
+        "lsp_ids": {
+          "c": "c"
+        },
+        "line_comment": "//",
+        "block_comment": [
+          "/*",
+          "*/"
+        ],
+        "diff_ignores_indentation": true
+      }
+    ],
+    "lexers": [
+      {
+        "language": "cpp",
+        "lexer": "STC_LEX_CPP",
+        "keywords": [
+          "alignas alignof and asm auto bool break case catch char char8_t char16_t char32_t class concept const consteval constexpr constinit const_cast continue co_await co_return co_yield decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long mutable namespace new noexcept not nullptr operator or private protected public register reinterpret_cast requires return short signed sizeof static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor",
+          "std size_t"
+        ],
+        "styles": {
+          "STC_C_DEFAULT": "default",
+          "STC_C_COMMENT": "comment",
+          "STC_C_COMMENTLINE": "comment",
+          "STC_C_COMMENTDOC": "docstring",
+          "STC_C_COMMENTLINEDOC": "docstring",
+          "STC_C_COMMENTDOCKEYWORD": "keyword2",
+          "STC_C_NUMBER": "number",
+          "STC_C_WORD": "keyword",
+          "STC_C_WORD2": "builtin",
+          "STC_C_STRING": "string",
+          "STC_C_CHARACTER": "string",
+          "STC_C_STRINGRAW": "string",
+          "STC_C_VERBATIM": "string",
+          "STC_C_TRIPLEVERBATIM": "string",
+          "STC_C_STRINGEOL": "invalid",
+          "STC_C_PREPROCESSOR": "preprocessor",
+          "STC_C_OPERATOR": "operator",
+          "STC_C_IDENTIFIER": "default",
+          "STC_C_REGEX": "regex",
+          "STC_C_GLOBALCLASS": "class",
+          "STC_C_ESCAPESEQUENCE": "keyword2",
+          "STC_C_TASKMARKER": "keyword2"
+        },
+        "properties": {
+          "fold": "1",
+          "fold.preprocessor": "1",
+          "fold.comment": "1"
+        }
+      }
+    ],
+    "formatters": [
+      {
+        "name": "clang-format",
+        "title": "clang-format",
+        "languages": ["cpp"],
+        "command": ["clang-format", "--assume-filename=${file}"],
+        "on_save": false,
+        "install_hint": "install LLVM and put its bin folder on PATH, or set format.formatters.clang-format.command to the full path of clang-format"
+      }
+    ],
+    "lsp_servers": [
+      {
+        "name": "clangd",
+        "command": [
+          "clangd"
+        ],
+        "languages": [
+          "cpp"
+        ],
+        "trusted_only": false,
+        "install_hint": "clangd not found — install LLVM (Windows: winget install LLVM.LLVM; macOS: brew install llvm; Linux: the clangd package) or set cpp.clangd.path",
+        "hooks": {
+          "start": "hooks:server_start"
+        }
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "lldb-dap",
+        "label": "C/C++ (lldb-dap)",
+        "adapter_id": "lldb-dap",
+        "command": [
+          "lldb-dap"
+        ],
+        "languages": [
+          "cpp"
+        ],
+        "install_hint": "install LLVM (it ships lldb-dap) or set cpp.debug.lldb_dap_path",
+        "project_markers": [
+          "CMakeLists.txt",
+          "meson.build",
+          "compile_commands.json",
+          "compile_flags.txt",
+          ".clangd",
+          "build/compile_commands.json",
+          "*.c",
+          "*.cc",
+          "*.cpp",
+          "*.cxx",
+          "*.c++",
+          "*.cp",
+          "*.cu",
+          "*.ino",
+          "src/*.c",
+          "src/*.cc",
+          "src/*.cpp",
+          "src/*.cxx",
+          "src/*.c++",
+          "src/*.cp",
+          "src/*.cu",
+          "src/*.ino",
+          "main/*.c",
+          "main/*.cc",
+          "main/*.cpp",
+          "main/*.cxx",
+          "main/*.c++",
+          "main/*.cp",
+          "main/*.cu",
+          "main/*.ino"
+        ],
+        "inputs": [
+          {
+            "id": "program",
+            "description": "Program to debug (relative to the project)",
+            "default": ""
+          },
+          {
+            "id": "pid",
+            "description": "Process id to attach to",
+            "default": ""
+          }
+        ],
+        "launch_templates": [
+          {
+            "name": "C++: Launch program (lldb-dap)",
+            "program": "${input:program}"
+          },
+          {
+            "name": "C++: Attach to process (lldb-dap)",
+            "request": "attach",
+            "pid": "${input:pid}"
+          }
+        ],
+        "starter_file": "starter.jsonc",
+        "hooks": {
+          "start": "hooks:lldb_start",
+          "templates": "hooks:templates"
+        }
+      },
+      {
+        "type": "gdb",
+        "label": "C/C++ (gdb)",
+        "adapter_id": "gdb",
+        "command": [
+          "gdb",
+          "--interpreter=dap",
+          "--quiet"
+        ],
+        "languages": [
+          "cpp"
+        ],
+        "install_hint": "install GDB 14 or newer (built with Python) or set cpp.debug.gdb_path",
+        "hooks": {
+          "start": "hooks:gdb_start"
+        }
+      }
+    ],
+    "settings": {
+      "clangd.path": {
+        "default": "",
+        "scope": "machine",
+        "aliases": [
+          "lsp.clangd.path"
+        ],
+        "description": "clangd executable (e.g. a newer one, or Espressif's); empty = the lsp.servers.clangd command (PATH, then the LLVM install folder: C:/Program Files/LLVM/bin, Homebrew llvm, /usr/lib/llvm-N/bin)"
+      },
+      "clangd.compile_commands_dir": {
+        "default": "",
+        "aliases": [
+          "lsp.clangd.compile_commands_dir"
+        ],
+        "description": "folder with compile_commands.json, relative to the project (e.g. \"build/debug\"); empty = clangd's own search (each file's folders and their build/ subfolder) plus out/build/*, build/*, cmake-build-* … (the newest one wins). The compilers named there run only when cpp.clangd.query_driver allows them"
+      },
+      "clangd.query_driver": {
+        "default": [],
+        "scope": "machine",
+        "aliases": [
+          "lsp.clangd.query_driver"
+        ],
+        "description": "globs of compilers clangd may run to learn their system include folders, needed for cross compilers (e.g. [\"**/xtensa-esp32*-elf-*\", \"**/arm-none-eabi-*\"], best set per project in .untitled/project.json); empty = only clang / MSVC are understood"
+      },
+      "clangd.background_index": {
+        "default": true,
+        "aliases": [
+          "lsp.clangd.background_index"
+        ],
+        "description": "index the whole project in the background (go to definition / references across files that are not open); the index is kept in .cache/clangd in the project"
+      },
+      "clangd.header_insertion": {
+        "default": "never",
+        "aliases": [
+          "lsp.clangd.header_insertion"
+        ],
+        "description": "completing a symbol adds the #include it needs: \"iwyu\" = yes, \"never\" = no"
+      },
+      "clangd.clang_tidy": {
+        "default": false,
+        "aliases": [
+          "lsp.clangd.clang_tidy"
+        ],
+        "description": "also report clang-tidy checks (configured in a .clang-tidy file)"
+      },
+      "clangd.fallback_flags": {
+        "default": [],
+        "aliases": [
+          "lsp.clangd.fallback_flags"
+        ],
+        "description": "compiler flags for files that are not in compile_commands.json (e.g. [\"-std=c++20\", \"-Iinclude\"])"
+      },
+      "clangd.args": {
+        "default": [],
+        "scope": "machine",
+        "aliases": [
+          "lsp.clangd.args"
+        ],
+        "description": "more clangd command-line arguments (e.g. [\"--log=verbose\", \"-j=4\"])"
+      },
+      "debug.lldb_dap_path": {
+        "default": "",
+        "scope": "machine",
+        "aliases": [
+          "debug.lldb_dap_path"
+        ],
+        "description": "lldb-dap executable for launch configurations with \"type\": \"lldb-dap\"; empty = PATH, then the LLVM install folder (C:/Program Files/LLVM/bin, Homebrew llvm, Xcode)"
+      },
+      "debug.lldb_python_dir": {
+        "default": "",
+        "scope": "machine",
+        "aliases": [
+          "debug.lldb_python_dir"
+        ],
+        "description": "Windows: folder with the python3XY.dll that LLVM's lldb is built against (LLVM 21: python310.dll from Python 3.10); empty = PATH and the usual Python install folders"
+      },
+      "debug.gdb_path": {
+        "default": "",
+        "scope": "machine",
+        "aliases": [
+          "debug.gdb_path"
+        ],
+        "description": "gdb executable for \"type\": \"gdb\" (GDB 14 or newer, built with Python; e.g. a cross gdb such as \"xtensa-esp32-elf-gdb\"); empty = gdb on PATH"
+      }
+    },
+    "commands": [
+      {
+        "id": "cpp.switch_header_source",
+        "title": "C++: Switch Header / Source",
+        "kind": "text",
+        "aliases": [
+          "lsp.switch_header_source"
+        ],
+        "description": "Open the header of the current source file, or the source of the current header: clangd's answer first, else a file of the same name next to it or in the paired folder (include ↔ src)"
+      }
+    ],
+    "keymap": [
+      {
+        "keys": [
+          "alt+o"
+        ],
+        "command": "cpp.switch_header_source",
+        "when": "editor_focus"
+      }
+    ],
+    "menu": [
+      {
+        "menu": "Code",
+        "command": "cpp.switch_header_source",
+        "after": "lsp.find_references"
+      }
+    ]
+  }
+}
