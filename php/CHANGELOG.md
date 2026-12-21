@@ -21,4 +21,16 @@ All notable changes to this plugin are documented here. The format follows
 - Symfony routes and Twig functions in twiggy need editor 0.10.1 (0.10.0 does not send the
   settings at start).
 - Settings `php.intelephense.*` and `php.twiggy.*`.
-- Not yet: outline, go to definition without a server, Xdebug.
+- Debugging with Xdebug (second part), based on untitled3000#10 by bstaniszczak: the debugger
+  type `php` ("PHP (Xdebug)") with the launch configurations *PHP: Current File* and *PHP: Listen
+  for Xdebug* (port 9003, `pathMappings`, several requests, containers), a starter `launch.json`
+  with a Docker example, breakpoints, conditions, hit counts, logpoints, exception breakpoints,
+  stepping, variables, evaluate. The adapter is a Python process of the pack (standard library
+  only, started with the editor's `${python}`). Windows first: drive letters, UNC, spaces and
+  non-ASCII paths, no console window, PHP and its children end with the session (job object).
+- Hardening: packets over 16 MB, non-XML packets, DTDs and connections that do not start with
+  `<init>` drop the connection; at most 64 connections; listens on 127.0.0.1 unless `hostname`
+  says otherwise; files named by PHP open only inside the project / mapped folders; a busy port
+  and a PHP without Xdebug 3 are one-line messages.
+- Setting `php.debug.php_executable` (machine). PHP lookup: `runtimeExecutable`, the setting, `PATH`.
+- Not yet: outline, go to definition without a server.

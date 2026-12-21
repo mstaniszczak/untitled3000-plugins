@@ -1,8 +1,8 @@
 # PHP, Twig and dotenv (`php`)
 
 PHP, Twig and `.env` files for [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-as a language pack. This is the first part of the pack: colours and language servers.
-Outline, go to definition without a server and Xdebug debugging are **not there yet**.
+as a language pack: colours, language servers and debugging with Xdebug.
+Outline and go to definition without a server are **not there yet**.
 
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
 [bstaniszczak](https://github.com/bstaniszczak).
@@ -17,6 +17,9 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
   *Toggle Comment* uses `{# … #}`.
 - **Dotenv** (`.env`, `.env.local`, `.env.test`, `.env.*`, `*.env`): keys, values and `#`
   comments.
+- **Debugging with Xdebug** (F5; breakpoints, stepping, variables, evaluate, logpoints, exception
+  breakpoints): run the current script, or listen for web requests, `bin/console`, PHPUnit and
+  containers. See *Debugging* below.
 - **Language servers** (problems, completion, hover, go to definition, references …, see
   [Code intelligence](https://github.com/mstaniszczak/untitled3000/blob/main/docs/user/language-servers.md)):
 
@@ -117,6 +120,96 @@ code (its Composer autoloader): trusted folders only, the project's `vendor/bin`
 settings live in `.phpactor.json` in the project. `php.twiggy.php_executable` is twiggy's PHP
 and has nothing to do with phpactor.
 
+## Debugging with Xdebug
+
+The pack adds the debugger type `php` ("PHP (Xdebug)"). Its adapter is a small Python program of
+the pack (`xdebug_bridge.py`, standard library only) that the editor starts with its own Python;
+it listens for Xdebug on `127.0.0.1` and speaks the debug protocol to the editor. You need PHP
+with the **Xdebug 3** extension; nothing is installed for you.
+
+**F5** in a project with a `composer.json` (or in a PHP file) offers:
+
+| Name | Does |
+|---|---|
+| PHP: Current File | runs the active script with `php`, Xdebug switched on for that run only, and stops at your breakpoints |
+| PHP: Listen for Xdebug | waits on port 9003 for PHP to connect: a page in the browser, `bin/console`, PHPUnit, PHP in a container; every request is one entry in the Call Stack |
+
+A new `launch.json` gets a starter file with both and a commented Docker example.
+
+### Setup on Windows
+
+1. Install PHP: unzip the zip from windows.php.net (choose *Non Thread Safe*, x64 for the command
+   line), e.g. to `C:\tools\php`. Put that folder on `PATH` (restart the editor afterwards) or set
+   `php.debug.php_executable` to its `php.exe`.
+2. Download the matching Xdebug DLL from xdebug.org/download (the wizard at xdebug.org/wizard reads
+   `php -i` and names the file): the PHP version, *NTS* and 64 bit must match. Put it into
+   `C:\tools\php\ext` as `php_xdebug.dll`.
+3. In `php.ini` (copy `php.ini-development` if there is none):
+
+   ```ini
+   zend_extension=xdebug
+   xdebug.mode=debug
+   xdebug.start_with_request=trigger   ; "yes" = every run connects (needed for PHP: Listen)
+   xdebug.client_host=127.0.0.1
+   xdebug.client_port=9003
+   ```
+4. Check: `php -v` must say `with Xdebug v3.x`. *PHP: Current File* needs only the first two ini
+   lines (the adapter switches the rest on for its run).
+
+A PHP without Xdebug is reported as one line when the session starts (instead of a script that
+never stops at a breakpoint).
+
+### What to debug
+
+- **A script**: *PHP: Current File*. `runtimeArgs` go before the script (`["-dmemory_limit=-1"]`),
+  `args` after it, `cwd` and `env` as usual (`null` removes a variable), `stopOnEntry`.
+  *Debug: Run Without Debugging* runs the script without Xdebug.
+- **A web request**: start the server yourself, e.g. `php -S 127.0.0.1:8000 -t public` with
+  `xdebug.start_with_request=yes` (or the `XDEBUG_SESSION` cookie / `?XDEBUG_SESSION=1` with
+  `trigger`), run *PHP: Listen for Xdebug*, open the page. Symfony's local server works the same way.
+- **`bin/console` and PHPUnit**: `set XDEBUG_MODE=debug` and `set XDEBUG_SESSION=1` (Windows
+  `cmd`; PowerShell: `$env:XDEBUG_MODE="debug"; $env:XDEBUG_SESSION="1"`), then
+  `php bin/console app:import` or `php vendor/bin/phpunit`, with *PHP: Listen for Xdebug* running.
+- **Docker / a VM**: the container sees the project under another path and must reach the editor:
+
+  ```jsonc
+  {
+    "name": "PHP: Listen for Xdebug (Docker)",
+    "type": "php",
+    "request": "launch",
+    "port": 9003,
+    "hostname": "0.0.0.0", // reachable from the container, not only from this machine
+    "pathMappings": {"/var/www/html": "${workspaceFolder}"} // path in the container: here
+  }
+  ```
+
+  and in the container `xdebug.client_host=host.docker.internal` (Linux: `extra_hosts:
+  ["host.docker.internal:host-gateway"]`). Use `hostname` other than loopback only when needed:
+  the port then accepts connections from the network (the adapter limits what a peer can make it
+  do, see below). Windows may ask to allow the editor through its firewall.
+
+### Good to know and limits
+
+- Exception breakpoints: *Errors* (on), *Exceptions* (also caught ones), *Warnings*, *Notices*,
+  *Deprecations*, *Everything*. Conditions are PHP expressions (`$i == 2`), hit counts `5`, `>= 5`,
+  `== 5` or `% 5`, logpoints put expressions in braces: `total is {$total}`.
+- Xdebug listens to the editor only while the script is stopped: a breakpoint added while it runs
+  takes effect at its next stop (or in the next request), and **Pause** is not possible.
+- The Debug Console evaluates PHP in the innermost frame; Variables and Watch read the frame
+  selected in the Call Stack.
+- Only the script is stopped, not the others: two requests at once are two threads.
+- A script started by the adapter has no standard input (it reads end of file). Its output
+  appears in the Debug Console. Ending the session ends PHP and what it started (on Windows even
+  if the editor ends the adapter abruptly); a web request in progress goes on without the debugger.
+- Files named by PHP are opened as tabs only inside the project, the working folder, the
+  script's folder and the mapped folders; others are listed but never opened.
+- Hardening: a DBGp packet over 16 MB, a packet that is not XML or has a DTD, or a connection
+  that does not start with `<init>` is dropped with a message; at most 64 connections at once;
+  a busy port is reported with what to do. Another program on the port can only be told apart
+  by its port number: do not expose it.
+- Not there yet: hover over `$name` depends on the editor (0.10.0 offers the word without `$`),
+  breakpoints in files PHP loaded from a path the editor sees differently need `pathMappings`.
+
 ## Settings
 
 All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per project in
@@ -126,6 +219,7 @@ All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per proj
 |---|---|---|
 | `php.intelephense.php_version` | `""` | PHP version intelephense checks against (`"8.3.0"`); empty = its own choice |
 | `php.intelephense.max_file_size` | `5000000` | PHP files larger than this (bytes) are not indexed; at most `100000000` |
+| `php.debug.php_executable` | `""` | the PHP the debugger runs scripts with; empty = `php` on `PATH`. The launch key `runtimeExecutable` wins. Machine setting |
 | `php.twiggy.framework` | `"symfony"` | `symfony`, `craft`, `twig` or `ignore` (`ignore` in an untrusted folder or when it cannot work, see above) |
 | `php.twiggy.php_executable` | `""` | the PHP twiggy runs the project's `bin/console` with (not phpactor's); empty = `php` on `PATH`. A relative path is relative to the project. Machine setting |
 | `php.twiggy.symfony_console_path` | `""` | the console, relative to the project; empty = twiggy's default. Machine setting |
@@ -154,15 +248,15 @@ Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`).
 
 ## Not there yet
 
-Outline, go to definition without a language server and Xdebug debugging are planned for
-later releases.
+Outline and go to definition without a language server are planned for later releases.
 
 
 ## Tests
 
 `tests/php/` (run with `uv run pytest` in the plugins repository): the manifest, file
 detection, the hooks (trusted / untrusted, paths with drive letters and spaces), the program
-lookup and the start of `.cmd` shims. `editor_tests/test_php_in_editor.py` colours real
+lookup and the start of `.cmd` shims, the debugger against a fake Xdebug and, when PHP with
+Xdebug is installed, against the real one (`PHP_XDEBUG_HOME`). `editor_tests/test_php_in_editor.py` colours real
 snippets in the real editor; `tests/php/test_real_servers.py` starts the real servers when
 they are installed.
 

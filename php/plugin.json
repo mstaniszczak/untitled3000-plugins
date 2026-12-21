@@ -2,7 +2,7 @@
   "name": "php",
   "display_name": "PHP, Twig and dotenv",
   "version": "0.1.0",
-  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig).",
+  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig), and debugging with Xdebug (run a script, or listen for web requests, bin/console, PHPUnit and containers).",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
@@ -269,7 +269,46 @@
         }
       }
     ],
+    "debuggers": [
+      {
+        "type": "php",
+        "label": "PHP (Xdebug)",
+        "adapter_id": "php",
+        "command": [
+          "${python}",
+          "-I",
+          "${plugin_dir}/xdebug_bridge.py"
+        ],
+        "languages": [
+          "php"
+        ],
+        "project_markers": [
+          "composer.json"
+        ],
+        "install_hint": "the PHP debugger needs Python (bundled with the editor) and PHP with Xdebug 3 - see the php pack's README",
+        "launch_templates": [
+          {
+            "name": "PHP: Current File",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}"
+          },
+          {
+            "name": "PHP: Listen for Xdebug",
+            "port": 9003
+          }
+        ],
+        "starter_file": "starter.jsonc",
+        "hooks": {
+          "start": "debug:adapter_start"
+        }
+      }
+    ],
     "settings": {
+      "debug.php_executable": {
+        "default": "",
+        "scope": "machine",
+        "description": "the PHP the debugger runs scripts with (e.g. \"C:/tools/php/php.exe\", a space in the path is fine); empty = php on PATH. The launch key \"runtimeExecutable\" wins. PHP needs the Xdebug 3 extension. Not used when listening for Xdebug (no \"program\")"
+      },
       "intelephense.php_version": {
         "default": "",
         "description": "PHP version intelephense checks the code against (e.g. \"8.3.0\"); empty = intelephense's own choice (from composer.json, else the newest). lsp.servers.intelephense.settings wins over this"

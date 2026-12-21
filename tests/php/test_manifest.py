@@ -37,14 +37,21 @@ def test_editor_accepts_the_plugin_folder() -> None:
     assert {x.id for x in m.pack.languages} == {"php", "twig", "dotenv"}
     assert {x.language for x in m.pack.lexers} == {"php", "twig", "dotenv"}
     assert [s.name for s in m.pack.servers] == ["intelephense", "phpactor", "twiggy"]
-    assert m.pack.debuggers == () and m.pack.formatters == ()  # later releases
+    assert [d.type for d in m.pack.debuggers] == ["php"] and m.pack.formatters == ()
     assert all(s.description for s in m.settings)
     assert m.recommends_packs == () and m.requires_packs == ()  # no other pack exists yet
 
 
 def test_every_hook_exists() -> None:
-    refs = [h for s in _data()["contributes"]["lsp_servers"] for h in s.get("hooks", {}).values()]
+    contributes = _data()["contributes"]
+    refs = [
+        h
+        for k in ("lsp_servers", "debuggers")
+        for s in contributes[k]
+        for h in s.get("hooks", {}).values()
+    ]
     assert sorted(refs) == [
+        "debug:adapter_start",
         "hooks:intelephense_start",
         "hooks:phpactor_start",
         "hooks:twiggy_start",
@@ -119,6 +126,7 @@ def test_settings_naming_programs_are_machine_settings() -> None:
         "twiggy.php_executable",
         "twiggy.symfony_console_path",
         "twiggy.vanilla_twig_environment_path",
+        "debug.php_executable",
     }
     assert set(settings) == {
         "intelephense.php_version",

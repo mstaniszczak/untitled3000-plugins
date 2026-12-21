@@ -1,0 +1,30 @@
+    {
+      "name": "PHP: Current File",
+      "type": "php", // Xdebug 3 (the PHP: runtimeExecutable, else setting php.debug.php_executable, else PATH)
+      "request": "launch",
+      "program": "${file}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      // "runtimeExecutable": "C:/tools/php/php.exe",
+      // "runtimeArgs": ["-dmemory_limit=-1"],
+      // "env": {"APP_ENV": "dev"},
+      // "stopOnEntry": true,
+    },
+    {
+      "name": "PHP: Listen for Xdebug", // web requests, bin/console, PHPUnit ...: no "program"
+      "type": "php",
+      "request": "launch",
+      "port": 9003, // = xdebug.client_port; PHP needs xdebug.mode=debug (README)
+      // "hostname": "0.0.0.0", // every interface, not only this machine (never needed for php -S)
+      // "pathMappings": {"/var/www/html": "${workspaceFolder}"}, // server path: local folder
+    },
+    // PHP in Docker: the container sees the project under another path and must reach the
+    // editor (xdebug.client_host=host.docker.internal in the container's php.ini)
+    // {
+    //   "name": "PHP: Listen for Xdebug (Docker)",
+    //   "type": "php",
+    //   "request": "launch",
+    //   "port": 9003,
+    //   "hostname": "0.0.0.0", // reachable from the container
+    //   "pathMappings": {"/var/www/html": "${workspaceFolder}"}, // path in the container: here
+    // },
