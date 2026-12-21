@@ -50,22 +50,29 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
 - **Launch** starts `node --inspect-brk=127.0.0.1:0 --require <pack>/node_preload.js program`;
   the address and the secret token come from the line Node prints, never from anywhere else.
   The preload file only removes the `--inspect…` flag from `process.execArgv`, so that a child
-  made with `child_process.fork` is not left waiting for a debugger. `process.execArgv` of your
-  program therefore lacks the inspector flag.
+  made with `child_process.fork` is not left waiting for a debugger. In your program
+  `process.execArgv` therefore has no `--inspect…` flag but does hold `--require <pack>/node_preload.js`
+  (a test of `execArgv` sees it). Black-boxed in the debugger: Node's own `node:` files and that one file.
+- **No terminal input**: the program's stdin is empty (it reads end-of-file at once); output
+  goes to the Debug Console.
 - **Attach** reads the token from `/json/list` of a **loopback** address (`127.x`, `::1`,
   `localhost`); anything else is refused. The attached program keeps running when you stop.
 - **Stop** ends Node and everything it started (Windows: `taskkill /T` by its full path and a job
-  object; Linux / macOS: the process group).
+  object; Linux / macOS: the process group of Node). On Linux / macOS a child that started its own
+  session (`detached: true`, a daemon) **survives Stop**; on Windows the job object ends it too.
 - **Child processes and worker threads are not debugged**: they run normally (a worker, a
   `spawn`ed Node: no breakpoints in them). Only the main thread of the program is stopped.
 - **TypeScript** only as Node runs it itself (type stripping keeps the lines). **Source maps are
-  not read** (the PR had none): code compiled by a bundler or `tsc` is debugged as generated JavaScript.
+  not read**: code compiled by a bundler or `tsc` is debugged as generated JavaScript.
 - Breakpoints match files by path (Windows: drive letter and name in either case; spaces,
   accents and `( ) ! '` are fine). Links / junctions that make Node report another path are not resolved.
 - Messages, each ending the session at once: Node not found, older than 18, a `program` that does
   not exist, `--inspect` in `runtimeArgs`, an `address` that is not loopback, nothing listening on the
   attach port, the inspector port is busy, Node ends before the debugger connects (its last error
   line is shown, e.g. a syntax error).
+- Every request to the inspector has a time limit (10 s, an evaluation 60 s); *Pause* or *Stop*
+  ends an evaluation that never returns. A `vm` context that ends does not end the session;
+  attached, the session ends when the program does.
 - Not supported: Jest / Vitest runners, npm scripts as the program, `setVariable`, restart.
 
 ## Settings
@@ -75,12 +82,8 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
 | `javascript.debug.node_executable` | the Node the debugger runs scripts with; empty = `node` on `PATH` |
 | `javascript.builtin_definitions` | go to definition without a server (default on) |
 
-## Screenshots needed
-
-1. A stop at a breakpoint in a `.js` file with the Variables pane.
-2. The `launch.json` starter with the two Node.js configurations.
-
 ## Tests
 
-`uv run pytest tests/javascript` (logic only). With Node: set `JS_DEBUG_NODE` to the `node`
-executable to run `test_real_node.py`; the in-editor F5 test is `editor_tests/test_javascript_debug_in_editor.py`.
+`uv run pytest tests/javascript` (logic only). The real-Node tests (`test_real_node.py`) use
+`JS_DEBUG_NODE` (the `node` executable) or else `node` from `PATH`, and are skipped without a
+Node.js 18 or newer; the in-editor F5 test is `editor_tests/test_javascript_debug_in_editor.py`.

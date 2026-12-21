@@ -59,6 +59,8 @@ class Definitions:
             path = other.path
             if other.id == view.id or path is None or not other.is_dirty:
                 continue
+            if files is None or not defs_index.inside(str(files.root), str(path)):
+                continue  # a tab of another folder is no target of this project's lookups
             size = other.length()
             if size <= MAX_TAB_CHARS and total + size <= MAX_TABS_TOTAL:
                 overrides[str(path)] = other.text()
@@ -72,6 +74,8 @@ class Definitions:
         """``definition_provider`` callback (GUI thread): read what the search needs, hand it to
         a coroutine that runs the search in a worker thread."""
         if view.syntax not in defs.SYNTAXES or not self.enabled():
+            return None
+        if view.length() > MAX_TAB_CHARS:  # as large as the files that are not read
             return None
         path = view.path
         request = defs.Request(view.syntax, view.text(), pos, str(path) if path else None)

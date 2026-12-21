@@ -154,6 +154,62 @@ def test_a_cancelled_or_late_lookup_returns_nothing(project: Path) -> None:
     assert got == []
 
 
+def test_module_exports_objects_and_require_members(project: Path) -> None:
+    (project / "src" / "cjs.js").write_text(
+        "function foo() {}\nconst bar = () => 1;\nmodule.exports = { foo, baz: bar, other: 3 };\n",
+        encoding="utf-8",
+    )
+    app = project / "src" / "use.js"
+    text = (
+        "const { foo, baz } = require('./cjs');\nrequire('./cjs').other;\n"
+        "const x = require('./cjs').foo;\nfoo(); baz();\n"
+    )
+    app.write_text(text, encoding="utf-8")
+
+    def at(needle: str, nth: int = 0):  # type: ignore[no-untyped-def]
+        pos = -1
+        for _ in range(nth + 1):
+            pos = text.index(needle, pos + 1)
+        return [
+            where(project, x)
+            for x in defs.find_definitions(
+                defs.Request("javascript", text, pos + 1, str(app)), Snapshot(str(project))
+            )
+        ]
+
+    assert at("foo", 2) == [("src/cjs.js", 0)]  # foo() -> function foo (module.exports { foo })
+    assert at("baz", 1) == [("src/cjs.js", 2)]  # baz: bar -> its place in the object
+    assert at("other") == [("src/cjs.js", 2)]  # require('./cjs').other
+    assert at("foo", 1) == [("src/cjs.js", 0)]  # require('./cjs').foo
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["function same() {}\n", "export function same() {}\n", "const same = 1;\n", "  same() {\n"],
+)
+def test_many_equal_names_give_a_bounded_answer(project: Path, line: str) -> None:
+    lib = project / "src" / "lib" / "many.js"
+    body = line * 20000
+    lib.write_text(body, encoding="utf-8")
+    use = project / "src" / "use2.js"
+    text = "import { same } from './lib/many.js';\nsame();\n"
+    use.write_text(text, encoding="utf-8")
+    for off, path in ((text.rindex("same"), use), (body.index("same"), lib)):
+        got = defs.find_definitions(
+            defs.Request("javascript", text if path == use else body, off, str(path)),
+            Snapshot(str(project)),
+        )
+        assert len(got) <= defs.MAX_RESULTS
+        assert got == sorted(got, key=lambda loc: (loc.line, loc.col))
+        assert len({(loc.line, loc.col) for loc in got}) == len(got)
+    # the lines are right (counted once, in order)
+    again = defs.find_definitions(
+        defs.Request("javascript", text, text.rindex("same"), str(use)), Snapshot(str(project))
+    )
+    if line.startswith("export"):
+        assert [loc.line for loc in again] == list(range(len(again)))
+
+
 def _timed(project: Path, text: str, needle: str) -> float:
     path = project / "src" / "big.js"
     path.write_text(text, encoding="utf-8")
@@ -178,11 +234,14 @@ def _timed(project: Path, text: str, needle: str) -> float:
         "export * from ",
         "this.a(",
         "  a (",
+        "name ",
         " " * 50,
     ],
 )
 def test_hostile_input_grows_linearly(project: Path, unit: str) -> None:
-    n = 4000
+    """16 times the input may take about 16 times as long, never about 256 times (a quadratic
+    scan). Only the ratio is compared, no absolute time."""
+    n = 1000
     small = _timed(project, unit * n + "\nname", "name")
-    large = _timed(project, unit * (4 * n) + "\nname", "name")
-    assert large < max(small * 12, 0.5), (small, large)
+    large = _timed(project, unit * (16 * n) + "\nname", "name")
+    assert large < max(small, 0.005) * 100, (small, large)

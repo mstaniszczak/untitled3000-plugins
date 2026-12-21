@@ -54,3 +54,45 @@ def test_a_lookup_returns_api_locations(tmp_path: Path) -> None:
     got = asyncio.run(provider.lookup(req, defs.Snapshot(str(tmp_path))))
     assert [(Path(x.path).name, x.line) for x in got] == [("a.js", 0)]
     assert isinstance(got[0], api.Location)
+
+
+class View19:
+    def __init__(self, path: Path, text: str, *, dirty: bool = False, syntax: str = "javascript"):
+        self.id = id(self)
+        self.path = path
+        self._text = text
+        self.is_dirty = dirty
+        self.syntax = syntax
+        self.project_root: Path | None = None
+        self.window: Any = None
+        self.read = 0
+
+    def length(self) -> int:
+        return len(self._text)
+
+    def text(self) -> str:
+        self.read += 1
+        return self._text
+
+
+def test_a_huge_tab_is_not_read_and_foreign_tabs_are_not_targets(tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    elsewhere = tmp_path / "other"
+    root.mkdir()
+    elsewhere.mkdir()
+
+    folder = root
+
+    class Ctx(Ctx19):
+        def project_files(self, root: Any = None) -> Any:
+            return SimpleNamespace(root=folder, paths=(), version=1)
+
+    provider = features.Definitions(Ctx())
+    big = View19(root / "big.js", "x" * (features.MAX_TAB_CHARS + 1))
+    assert provider.provide(big, 3) is None and big.read == 0  # type: ignore[arg-type]
+    own = View19(root / "a.js", "x")
+    foreign = View19(elsewhere / "b.js", "export const s = 1;", dirty=True)
+    inside = View19(root / "c.js", "export const t = 1;", dirty=True)
+    own.window = SimpleNamespace(views=lambda: [own, foreign, inside])
+    snap = provider.snapshot(own, root)  # type: ignore[arg-type]
+    assert set(snap.overrides) == {str(inside.path)}

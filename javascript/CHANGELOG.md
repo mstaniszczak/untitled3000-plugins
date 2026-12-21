@@ -27,3 +27,8 @@ All notable changes to this plugin are documented here. The format follows
   the editor's own server found nothing: an import path, imported names (re-exports and
   `exports.name =` followed), `namespace.member`, names declared in the open file. A name that
   does not resolve gives no answer. Setting `javascript.builtin_definitions`.
+- Review fixes: a breakpoint on the first line of the entry script stops; a `vm` context that
+  ends no longer closes the debugger; attaching to an `--inspect-brk` process lets it run;
+  malformed inspector messages are dropped; every request has a time limit; a grandchild holding
+  the pipes does not delay the end; `next` does not stop in `node:` files; `module.exports = {…}`
+  and `require('./x').name` in go to definition; many equal names give at most 20 answers.

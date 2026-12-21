@@ -1,13 +1,16 @@
 """Node.js debugging inside the real editor (plugin API 1.8.0, editor 0.10.0): the pack's debugger
 runs a script with F5, stops at a breakpoint and shows a variable.
 
-Skipped without Node.js: set ``JS_DEBUG_NODE`` (the ``node`` executable, 18 or newer)."""
+Uses ``JS_DEBUG_NODE`` (the ``node`` executable) or else ``node`` from ``PATH``; skipped without
+Node.js 18 or newer."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,7 +27,21 @@ pytestmark = pytest.mark.skipif(
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN_SRC = REPO / "javascript"
 TIMEOUT = 60.0
-NODE = os.environ.get("JS_DEBUG_NODE", "")
+
+
+def _find_node() -> str:
+    node = os.environ.get("JS_DEBUG_NODE") or shutil.which("node") or ""
+    if not node or not Path(node).is_file():
+        return ""
+    try:
+        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.match(r"v(\d+)\.", out.strip())
+    return node if m and int(m.group(1)) >= 18 else ""
+
+
+NODE = _find_node()
 SCRIPT = """\
 function scale(v, k) {
   const r = v * k;
@@ -74,7 +91,7 @@ def _texts(tree: Any, item: Any = None) -> list[str]:
     return out
 
 
-@pytest.mark.skipif(not NODE or not Path(NODE).is_file(), reason="no JS_DEBUG_NODE")
+@pytest.mark.skipif(not NODE, reason="no Node.js 18 or newer")
 def test_f5_stops_at_a_breakpoint_and_shows_a_variable(frame: Any, tmp_path: Path) -> None:
     from untitled3000.core.settings import parse_settings_object
     from untitled3000.ui.debug import gutter

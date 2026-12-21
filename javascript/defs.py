@@ -55,7 +55,6 @@ _IDENT = r"[A-Za-z_$][\w$]*"
 _MODS = r"(?:(?:public|private|protected|static|async|override|readonly|get|set)[ \t]+)*"
 _FROM = re.compile(r"\bfrom\s*(['\"])([^'\"\n]{1,500})\1")
 _REQUIRE = re.compile(r"\brequire\s*\(\s*(['\"])([^'\"\n]{1,500})\1\s*\)")
-_DYNAMIC = re.compile(r"\bimport\s*\(\s*(['\"])([^'\"\n]{1,500})\1\s*\)")
 _REQUIRE_HEAD = re.compile(
     rf"(?:const|let|var)\s+(\{{[^{{}}]{{0,1000}}\}}|{_IDENT})\s*=\s*(?:await\s+)?"
 )
@@ -67,6 +66,8 @@ _AFTER_BRACES = re.compile(r"\s*from\s*(['\"])([^'\"\n]{1,500})\1")
 _EXPORT_STAR = re.compile(
     rf"\bexport\s*\*\s*(?:as\s+{_IDENT}\s*)?from\s*(['\"])([^'\"\n]{{1,500}})\1"
 )
+_REQUIRE_TAIL = re.compile(r"\brequire\s*\(\s*(['\"])([^'\"\n]{1,500})\1\s*\)$")
+_MODULE_EXPORTS_OBJECT = re.compile(r"\bmodule\.exports[ \t]*=[ \t]*\{")
 _EXPORT_DEFAULT = re.compile(r"\bexport[ \t]+default\b|\bmodule\.exports[ \t]*=(?!=)")
 
 
@@ -257,22 +258,40 @@ def _in_comment(text: str, pos: int) -> bool:
     return _COMMENT.match(text, i) is not None
 
 
+def _locations(path: str, text: str, starts: list[int], title: str) -> list[Location]:
+    """The locations of the offsets ``starts`` (any order) in one pass over the text: a line
+    count per match would be quadratic with many equal names."""
+    out: list[Location] = []
+    line = 0
+    seen = 0  # offset up to which the lines are counted
+    bol = 0  # start of the line ``seen`` is on
+    for start in sorted(set(starts))[:MAX_RESULTS]:
+        start = max(0, min(start, len(text)))
+        line += text.count("\n", seen, start)
+        found = text.rfind("\n", seen, start)
+        if found >= 0:
+            bol = found + 1
+        seen = start
+        out.append(Location(path, line, start - bol, title))
+    return out
+
+
 def declarations(
     path: str, text: str, name: str, *, skip: int = -1, methods_only: bool = False
 ) -> list[Location]:
     """Where ``name`` is declared in ``text`` (``skip``: the offset of the use being resolved,
     never an answer)."""
-    found: dict[int, Location] = {}
+    found: set[int] = set()
     patterns = _declaration_patterns(name)
     for p in patterns[2:4] if methods_only else patterns:
         for m in p.finditer(text):
             start = m.start(1)
             if start == skip or start in found or _in_comment(text, start):
                 continue
-            found[start] = location(path, text, start, name)
+            found.add(start)
             if len(found) >= MAX_RESULTS:
-                break
-    return [found[k] for k in sorted(found)]
+                return _locations(path, text, list(found), name)
+    return _locations(path, text, list(found), name)
 
 
 def _split_names(inner: str) -> list[tuple[str, str]]:
@@ -324,16 +343,26 @@ def find_export(
         rf"(?:function(?:[ \t]+|[ \t]*\*[ \t]*)|class[ \t]+|interface[ \t]+|type[ \t]+|enum[ \t]+"
         rf"|namespace[ \t]+|const[ \t]+|let[ \t]+|var[ \t]+)({n})\b"
     )
-    hits = [
-        location(module, text, m.start(1), name)
-        for m in direct.finditer(text)
-        if not _in_comment(text, m.start())
-    ]
-    if hits:
-        return hits[:MAX_RESULTS]
+    starts: list[int] = []
+    for m in direct.finditer(text):
+        if not _in_comment(text, m.start()):
+            starts.append(m.start(1))
+            if len(starts) >= MAX_RESULTS:
+                break
+    if starts:
+        return _locations(module, text, starts, name)
     for m in re.finditer(rf"\b(?:module\.)?exports\.({n})[ \t]*=", text):
         if not _in_comment(text, m.start()):
             return [location(module, text, m.start(1), name)]
+    for m in _MODULE_EXPORTS_OBJECT.finditer(text):
+        end = text.find("}", m.end(), m.end() + 2000)
+        if end < 0:
+            continue
+        entry = re.search(rf"(?:^|[,{{\s])({n})\s*(?=[:,}}(]|$)", text[m.end() : end])
+        if entry:
+            at = m.end() + entry.start(1)
+            own = declarations(module, text, name)  # the shorthand ``{ name }``
+            return own or [location(module, text, at, name)]
     for m in _EXPORT_BRACES.finditer(text):
         end = text.find("}", m.end(), m.end() + 2000)
         if end < 0:
@@ -400,6 +429,10 @@ def definitions(index: Index, path: str, text: str, offset: int) -> list[Locatio
         obj = text[before[0] : before[1]] if before and before[1] == a - 1 else ""
         if obj == "this":
             return declarations(path, text, name, skip=a, methods_only=True)
+        call = _REQUIRE_TAIL.search(text, max(0, a - 520), a - 1)
+        if call is not None:  # require('./x').name
+            module = resolve_module(index, path, call.group(2))
+            return find_export(index, module, name) if module else []
         for bind in bindings:
             if bind.local == obj and bind.imported in ("*", "default"):
                 module = resolve_module(index, path, bind.spec)
