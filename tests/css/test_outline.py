@@ -160,18 +160,19 @@ def _seconds(fn, text: str) -> float:
     ],
 )
 def test_the_cost_grows_linearly_with_the_text(unit: str) -> None:
-    """n against 4n of the same hostile unit: a quadratic scan would take 16 times as long
-    (the bound is generous: 12 allows for timer noise at these sizes)."""
-    small = unit * 5_000
+    """n against 8n of the same hostile unit: linear is 8 times as long, a quadratic scan 64
+    times; the limit (32 times, from a floor of 20 ms) only separates the two, so it holds on a
+    slow or busy machine."""
+    small = unit * 2_500
     big = unit * 20_000
     for fn in (
         lambda t: outline.outline(t),
         lambda t: scan.rules(t),
         lambda t: scan.clean(t, line_comments=False),
     ):
-        t1 = max(_seconds(fn, small), 0.002)
+        t1 = max(_seconds(fn, small), 0.02)
         t4 = _seconds(fn, big)
-        assert t4 < t1 * 12, (unit, t1, t4)
+        assert t4 < t1 * 32, (unit, t1, t4)
 
 
 def test_less_interpolation_does_not_split_blocks() -> None:

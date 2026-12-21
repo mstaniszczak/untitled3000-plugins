@@ -6,6 +6,11 @@
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
+  "activation": [
+    "on_syntax:css",
+    "on_syntax:scss",
+    "on_syntax:less"
+  ],
   "contributes": {
     "languages": [
       {

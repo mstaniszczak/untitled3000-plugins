@@ -119,3 +119,31 @@ def test_f12_without_a_server_follows_a_variable_into_another_file(
     assert pump(lambda: (v := frame.active_view()) is not None and v.buffer.path == target, 20)
     v = frame.active_view()
     assert v.LineFromPosition(v.GetCurrentPos()) == 1
+
+
+CSS_ONLY = ":root {\n  --space: 8px;\n}\n.card {\n  margin: var(--space);\n}\n"
+
+
+@pytest.mark.skipif(not hasattr(api, "OutlineItem"), reason="needs plugin API 1.9.0")
+def test_a_project_with_only_css_files_gets_the_outline_and_f12(frame: Any, tmp_path: Path) -> None:
+    """CSS is the editor's language, not the pack's: the pack activates on it all the same."""
+    from tests.ui.conftest import wait_project
+
+    root = tmp_path / "plain"
+    root.mkdir()
+    (root / "tokens.css").write_text(":root {\n  --gap: 1px;\n}\n", encoding="utf-8")
+    frame.open_folder(root)
+    wait_project(frame, timeout=20)
+    assert pump(lambda: "tokens.css" in frame.project_index.index.snapshot()[1], 20)
+    view = _open(frame, root / "site.css", CSS_ONLY)
+    assert view.buffer.syntax == "css"
+    outline = frame.outline
+    assert pump(
+        lambda: outline.view is view and [s.name for s in outline.symbols] == [":root", ".card"],
+        20,
+    )
+    assert [c.name for c in outline.symbols[0].children] == ["--space"]
+    pos = len(CSS_ONLY[: CSS_ONLY.index("--space);")].encode()) + 2
+    view.SetSelection(pos, pos)
+    assert frame.run_command("lsp.goto_definition")
+    assert pump(lambda: view.LineFromPosition(view.GetCurrentPos()) == 1, 20)

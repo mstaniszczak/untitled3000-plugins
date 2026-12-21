@@ -64,6 +64,8 @@ def to_items(nodes: Sequence[outline.Node]) -> list[Any]:
 
 def outline_of(source: Any) -> list[Any]:
     """The outline provider: runs in a worker thread, touches nothing but the text."""
+    if len(source.text) > MAX_TAB_CHARS:  # as large as the files that are not read
+        return []
     lines = defs_styles.line_comments_of(str(source.path or ""), source.syntax)
     return to_items(outline.outline(source.text, line_comments=lines))
 
@@ -108,6 +110,8 @@ class Definitions:
         it to a coroutine that runs the search in a worker thread."""
         syntax = view.syntax
         if syntax not in defs.SYNTAXES or not self.enabled():
+            return None
+        if view.length() > MAX_TAB_CHARS:  # ask the size first: text() copies the whole tab
             return None
         path = view.path
         request = defs.Request(syntax, view.text(), pos, str(path) if path else None)

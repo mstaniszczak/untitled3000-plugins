@@ -7,7 +7,9 @@ when there is no language server.
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
 [bstaniszczak](https://github.com/bstaniszczak).
 
-Needs editor 0.10.0 or newer (the outline and go to definition without a server: 0.10.1).
+Needs editor 0.10.0 or newer (the outline and go to definition without a server: 0.10.1). The
+pack starts with the first CSS, SCSS or Less file you open, so a project with only `.css` files
+has the outline and go to definition too.
 
 ## What you get
 
@@ -93,7 +95,11 @@ A setting of the wrong type is ignored and a note says so in the **Language Serv
 - Indented Sass (`.sass`) is not a language of this pack and its files are not searched.
 - `@use "pkg"` does not read a package's `package.json` (`sass` / `style` fields): give the file.
 - Go to definition without a server is a text search, not Sass's own module system: `@use`
-  `with (…)` configuration, `@forward … show / hide` / `as prefix-*` are not followed.
+  `with (…)` configuration, `@forward … show / hide` and `@forward … as prefix-*` are not
+  followed (a name behind a prefix gives no answer). A bare name sees the file, what it
+  `@import`s or `@use`s `as *` and what those forward; a module used with a namespace is
+  reached as `ns.$name` only. Variables follow Sass scope: parameters, `@each` / `@for` /
+  `using ($x)` variables and local variables first, never an unrelated global of the same name.
 
 ## Tests
 

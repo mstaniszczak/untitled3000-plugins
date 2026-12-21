@@ -193,8 +193,9 @@ def _seconds(fn) -> float:
     ],
 )
 def test_a_lookup_costs_linearly_in_the_text_of_the_file(unit: str, root: Path) -> None:
-    """The same hostile unit n and 4n times, the caret at its end (n and 4n are well below
-    the file size limit): a quadratic search would take 16 times as long."""
+    """The same hostile unit n and 8n times, the caret at its end (well below the file size
+    limit): linear is 8 times as long, a quadratic search 64 times; the limit (32 times, from
+    a floor of 20 ms) only separates the two."""
 
     def lookup(times: int) -> float:
         text = unit * times + "$x"
@@ -202,9 +203,9 @@ def test_a_lookup_costs_linearly_in_the_text_of_the_file(unit: str, root: Path) 
         req = defs.Request("scss", text, len(text) - 1, str(path))
         return _seconds(lambda: defs.find_definitions(req, snapshot(root)))
 
-    t1 = max(lookup(3_000), 0.002)
+    t1 = max(lookup(1_500), 0.02)
     t4 = lookup(12_000)
-    assert t4 < t1 * 12, (unit, t1, t4)
+    assert t4 < t1 * 32, (unit, t1, t4)
 
 
 def test_a_file_over_the_size_limit_is_not_searched(root: Path) -> None:

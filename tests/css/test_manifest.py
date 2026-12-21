@@ -129,3 +129,11 @@ def test_docs_and_version() -> None:
     assert "bstaniszczak" in readme and "bstaniszczak" in changelog
     for key in _data()["contributes"]["settings"]:
         assert f"css.{key}" in readme, key
+
+
+def test_the_pack_activates_on_css_files_too() -> None:
+    """CSS is the editor's language, not the pack's: without this a project with only
+    ``.css`` files would never get the outline or go to definition."""
+    m = _manifest()
+    for syntax in ("css", "scss", "less"):
+        assert m.activates_on("on_syntax", syntax), syntax

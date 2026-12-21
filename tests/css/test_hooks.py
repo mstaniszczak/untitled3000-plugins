@@ -73,7 +73,9 @@ def test_every_lint_rule_of_the_server_is_in_the_tree() -> None:
     """The names are the server's (vscode-css-languageservice lintRules)."""
     assert len(hooks.LINT_DEFAULTS) == 20
     assert set(hooks.LINT_KEYS.values()) <= set(hooks.LINT_DEFAULTS)
-    assert {v for v in hooks.LINT_DEFAULTS.values()} <= {"ignore", "warning", "error", ""}
+    levels = {v for v in hooks.LINT_DEFAULTS.values() if isinstance(v, str)}
+    assert levels <= {"ignore", "warning", "error"}
+    assert hooks.LINT_DEFAULTS["validProperties"] == []  # a list of names, not a string
 
 
 def test_the_packs_settings_apply_to_all_three_languages(tmp_path: Path) -> None:
@@ -137,3 +139,17 @@ def test_the_input_is_never_changed(tmp_path: Path) -> None:
     assert mine == {"css": {"lint": {"emptyRules": "ignore"}}}
     assert hooks.section_defaults() == hooks.section_defaults()
     assert hooks.section_defaults()["lint"] is not hooks.LINT_DEFAULTS
+
+
+def test_a_scalar_where_the_server_expects_an_object_is_ignored_with_a_note(
+    tmp_path: Path,
+) -> None:
+    mine = {"css": {"lint": "loud", "hover": 3, "completion": None}, "scss": "nope"}
+    out = _run(_start(tmp_path, settings=mine))
+    for section in out.settings.values():
+        assert section["lint"] == hooks.LINT_DEFAULTS and section["hover"]["references"] is True
+        assert section["completion"]["completePropertyWithSemicolon"] is True
+    notes = "\n".join(out.notes)
+    for part in ("css.lint", "css.hover", "css.completion", "scss"):
+        assert f"settings.{part}" in notes or part in notes
+    assert out.settings["css"]["lint"]["validProperties"] == []

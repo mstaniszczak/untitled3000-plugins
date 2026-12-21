@@ -27,3 +27,18 @@ All notable changes to this plugin are documented here. The format follows
   `@extend %placeholder` / `.class`, `var(--x)`, Less `@variable` and `.mixin()`, and the files
   `@use` / `@forward` / `@import` / `url()` name (partials, `index` files, `~package`);
   asked only when the server and everything else found nothing; reads project files only.
+
+### Fixed
+
+- Less `@{var}` interpolation, a `;` inside a Less argument list and an unquoted data URI of any
+  length no longer split rules or start comments; the last declaration of a block needs no `;`.
+- The outline shows selectors and mixin parameters as written (`input[type="text"]`,
+  `.col-#{$i}`, `#{$sel}`).
+- Go to definition follows Sass scope (parameters, loop variables, `using ($x)`, local
+  variables), accepts `-$gap` / `-@x`, finds several declarations on a line,
+  `@extend .a, .b` and `url(my%20file.png)`, never resolves a bare name into a module used with
+  a namespace, and is bounded for files with many equal names (results per file, line table,
+  budget in every match loop).
+- The server's `validProperties` default is a list; a value that is not an object where the
+  server expects one in `lsp.servers.css.settings` is ignored with a note.
+- The pack activates on CSS files too (CSS is the editor's language).
