@@ -79,23 +79,33 @@ PHP route files. Running the console runs the project's code, so:
 
 * only in a trusted folder; without PHP, or in an untrusted folder, the source reading above
   keeps working;
-* only when you ask: opening the Routes pane, *Go to Route*, *Run Console Command*. Hover,
-  completion and go to definition never start it (they use the source reading until the
-  console's answer is there);
+* only when you ask: the command that opens the Routes pane, *Go to Route*, the command
+  picker, *Run Console Command*, *Refresh*. A pane restored at start, a save, a change of
+  settings or of trust, hover, completion and go to definition never start it: the pane keeps
+  the last list with a first row saying it may be out of date (or shows what the source says
+  when there is none), and hover and the like use the console's list only while it is fresh;
+* one console per project at a time; closing what waits for it ends the process and its
+  children;
 * with a time limit (`timeout`), the whole process tree ended when it runs out, and its output
   cut at 4 MB;
 * the PHP is found as the `php` pack finds it: the setting `php`, a bare name only in the
   `PATH` folders (never in the project), on Windows with `.exe` added.
 
-PHP in a container, or the Symfony CLI's PHP: set `symfony_map.php` in your **user** settings
-(it is a machine setting - a project cannot choose the program that runs):
+PHP in a container, or the Symfony CLI: set `symfony_map.console_command` in your **user**
+settings to the whole command (the arguments of the call follow it); `php` and `console` are
+then not used:
 
 ```jsonc
 "symfony_map": {
-  "php": ["docker", "compose", "exec", "-T", "php", "php"]
-  // or ["symfony", "php"]
+  "console_command": ["docker", "compose", "exec", "-T", "php", "php", "bin/console"]
+  // or ["symfony", "console"]
 }
 ```
+
+`symfony_map.php` is just the PHP program (a name or a path; a space in the path is fine).
+These are machine settings: in a folder you did **not** trust, a project's own settings never
+choose the program that runs (and nothing runs there anyway); in a trusted folder the project's
+settings count as yours, which is what trusting means.
 
 What was read is kept until a PHP, Twig or YAML file of the project is saved, the editor's
 list of files changes, a `symfony_map` setting or the folder's trust changes, or you run
@@ -132,7 +142,7 @@ In `path('blog_show')`, `url(...)`, `$this->generateUrl(...)`, `$this->redirectT
 | Command | Does |
 |---|---|
 | **Symfony: Go to Route** | pick a route by name or path, open its action |
-| **Symfony: Toggle Routes Pane** | the *Symfony Routes* pane (it follows the editor's theme): every route with methods and path; type to filter, Enter or a double click opens the action |
+| **Symfony: Toggle Routes Pane** | the *Symfony Routes* pane (it follows the editor's theme; the project's routes first, the framework's `_...` last; the command asks the console in a trusted folder): every route with methods and path; type to filter, Enter or a double click opens the action |
 | **Symfony: Uses of This Template** | where the tab's template (or the template name at the caret) is rendered by a controller, or extended / included by another template |
 | **Symfony: Show Entity Diagram** | the Doctrine entities as an ER diagram (Mermaid) in a Markdown tab with its preview: columns, primary keys, associations - each association once, from its owning side. No database is contacted |
 | **Symfony: Run Console Command** | pick a console command, run `php bin/console <command> --no-interaction` in the project folder, show its output in a new tab. Trusted folders only; commands that need arguments or ask questions are better run in the terminal |
@@ -149,7 +159,8 @@ own in the key bindings file, e.g.
 | Setting | Default | |
 |---|---|---|
 | `live` | `true` | ask `bin/console` in a trusted folder (off: the source only) |
-| `php` | `"php"` | the PHP that runs `bin/console`: a program or path, or a list (machine setting) |
+| `php` | `"php"` | the PHP program that runs `bin/console`: a name or a path (machine setting) |
+| `console_command` | `[]` | the whole command instead of `php` + `console`, as a list (machine setting) |
 | `console` | `"bin/console"` | the console script, relative to the project folder (machine setting) |
 | `timeout` | `30` | seconds a `bin/console` call that reads the project may take |
 | `command_timeout` | `120` | seconds a command started with *Run Console Command* may run |
@@ -165,4 +176,9 @@ Write them as `"symfony_map": {"live": false}` in `settings.jsonc`, or per proje
   and services are the language servers' (`twiggy`, `intelephense`).
 * The entity diagram reads attributes only - not XML / YAML mappings, not embeddables'
   columns inside their owner.
-* A search stops after 4.5 s and answers with what it has; a tab over 1 MB is not searched.
+* A go-to-definition search stops after 4.5 s and then answers with nothing (never with a
+  partial list); a tab over 1 MB is not searched. The reading of the whole project for the
+  routes and the diagram stops after 30 s.
+* Routes of a `resource` import with a `prefix` / `name_prefix` (controllers imported from a
+  directory) are not applied to the source reading: a hover then says the route is not known
+  to the source reading, and the console's list has it.

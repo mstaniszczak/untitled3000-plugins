@@ -52,6 +52,7 @@ MAX_OUTPUT_CHARS = 2_000_000
 class Config:
     live: bool
     php: tuple[str, ...]
+    command: tuple[str, ...]  # console_command: the whole command, instead of php + console
     console: str
     timeout: float
     command_timeout: float
@@ -204,10 +205,17 @@ class SymfonyMap:
             php = (raw.strip(),)  # one program: a path with spaces is fine
         else:
             php = ("php",)
+        full = s.get_own("console_command", [])
+        command = (
+            tuple(full)
+            if isinstance(full, list) and all(isinstance(a, str) and a for a in full)
+            else ()
+        )
         script = s.get_own("console", "bin/console")
         return Config(
             live=s.get_own("live", True) is True,
             php=php,
+            command=command,
             console=script if isinstance(script, str) and script else "bin/console",
             timeout=seconds("timeout", 30.0),
             command_timeout=seconds("command_timeout", 120.0),
@@ -264,7 +272,9 @@ class SymfonyMap:
     def live_allowed(self, p: Project) -> bool:
         """GUI thread: may the project's ``bin/console`` be run?"""
         cfg = self.config()
-        return cfg.live and self.ctx.is_trusted(p.root) and (p.root / cfg.console).is_file()
+        if not (cfg.live and self.ctx.is_trusted(p.root)):
+            return False
+        return bool(cfg.command) or (p.root / cfg.console).is_file()
 
     def forget_all(self) -> None:
         for p in self.projects.values():
@@ -645,7 +655,7 @@ class SymfonyMap:
                 "Symfony: not run, this folder is not trusted (Project: Trust This Folder)"
             )
             return
-        if not (p.root / cfg.console).is_file():
+        if not cfg.command and not (p.root / cfg.console).is_file():
             window.status_message(f"Symfony: {cfg.console} not found in the project")
             return
 
@@ -691,6 +701,7 @@ def _run_command(
         cwd=root,
         timeout=cfg.command_timeout,
         cancel=budget.cancel if budget else None,
+        command_line=cfg.command,
     )
 
 
@@ -734,6 +745,7 @@ def _read_routes(
                 cwd=p.root,
                 timeout=cfg.timeout,
                 cancel=budget.cancel if budget else None,
+                command_line=cfg.command,
             )
             return console.parse_routes(text, psr4, p.root), "live", ""
         except console.ConsoleError as e:
@@ -758,6 +770,7 @@ def _read_commands(
                 cwd=p.root,
                 timeout=cfg.timeout,
                 cancel=budget.cancel if budget else None,
+                command_line=cfg.command,
             )
             return console.parse_commands(text)
         except console.ConsoleError:

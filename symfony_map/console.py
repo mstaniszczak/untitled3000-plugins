@@ -129,21 +129,26 @@ def execute(
     env: Mapping[str, str] | None = None,
     max_output: int = MAX_OUTPUT,
     cancel: threading.Event | None = None,
+    command_line: Sequence[str] = (),
 ) -> Result:
     """Run ``php bin/console <args>``. The program is looked up by :func:`find_program`; the
     call is ended with its children after ``timeout`` seconds, when ``cancel`` is set or when
     it prints more than ``max_output`` bytes; the console script must lie inside ``cwd``.
     ``ConsoleError`` when it cannot be started at all."""
     environment = dict(os.environ if env is None else env)
-    script = cwd / console
-    if not inside(str(cwd), str(script)) or not script.is_file():
-        raise ConsoleError(f"{console} is not a file of the project")
-    if script.stat().st_size > MAX_CONSOLE_BYTES:
-        raise ConsoleError(f"{console} is too large to be a console script")
-    program = find_program(php[0], cwd, environment) if php else None
+    if command_line:  # the whole command is the user's (a container, the Symfony CLI)
+        head, rest, setting = command_line[0], list(command_line[1:]), "console_command"
+    else:
+        script = cwd / console
+        if not inside(str(cwd), str(script)) or not script.is_file():
+            raise ConsoleError(f"{console} is not a file of the project")
+        if script.stat().st_size > MAX_CONSOLE_BYTES:
+            raise ConsoleError(f"{console} is too large to be a console script")
+        head, rest, setting = (php[0] if php else "php"), [*php[1:], console], "php"
+    program = find_program(head, cwd, environment)
     if program is None:
-        raise ConsoleError(f"{php[0] if php else 'php'} not found (setting symfony_map.php)")
-    command = [program, *php[1:], console, *args, "--no-interaction", "--no-ansi"]
+        raise ConsoleError(f"{head} not found (setting symfony_map.{setting})")
+    command = [program, *rest, *args, "--no-interaction", "--no-ansi"]
     windows = sys.platform == "win32"
     try:
         proc = subprocess.Popen(
@@ -207,11 +212,20 @@ def run(
     env: Mapping[str, str] | None = None,
     max_output: int = MAX_OUTPUT,
     cancel: threading.Event | None = None,
+    command_line: Sequence[str] = (),
 ) -> str:
     """The output of ``php bin/console <args>`` (stdout); ``ConsoleError`` when it failed, ran
     out of time or was cancelled. Output over ``max_output`` bytes is cut."""
     r = execute(
-        php, console, args, cwd=cwd, timeout=timeout, env=env, max_output=max_output, cancel=cancel
+        php,
+        console,
+        args,
+        cwd=cwd,
+        timeout=timeout,
+        env=env,
+        max_output=max_output,
+        cancel=cancel,
+        command_line=command_line,
     )
     if r.cancelled:
         raise ConsoleError(f"bin/console {args[0]} was cancelled")

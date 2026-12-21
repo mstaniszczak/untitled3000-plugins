@@ -182,3 +182,19 @@ def test_what_is_kept_is_freed_by_one_reused_timer(
         time.sleep(0.05)
     assert not index._stores and index._timer is None
     index.forget()
+
+
+def test_console_command_runs_the_whole_command(project: Path) -> None:
+    script = project / "wrapper.py"
+    script.write_text("import sys\nprint('wrapped', ' '.join(sys.argv[1:]))\n", encoding="utf-8")
+    out = console.run(
+        [],
+        "ignored",
+        ["list"],
+        cwd=project,
+        timeout=20,
+        command_line=[sys.executable, str(script)],
+    )
+    assert out.strip() == "wrapped list --no-interaction --no-ansi"
+    with pytest.raises(console.ConsoleError, match="console_command"):
+        console.run([], "x", ["list"], cwd=project, timeout=5, command_line=["no-such-program-xyz"])

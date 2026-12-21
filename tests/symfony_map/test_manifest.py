@@ -50,7 +50,11 @@ def test_manifest_matches_the_code(tmp_path: Path) -> None:
     defaults = SfContext(SfWindow(tmp_path), {k: v["default"] for k, v in settings.items()})
     assert plugin.SymfonyMap(defaults).config() == plugin.SymfonyMap(ctx).config()
     # what names a program to run is held back in folders that are not trusted
-    assert {k for k, v in settings.items() if v.get("scope") == "machine"} == {"php", "console"}
+    assert {k for k, v in settings.items() if v.get("scope") == "machine"} == {
+        "php",
+        "console",
+        "console_command",
+    }
 
 
 def test_settings_are_read_defensively(tmp_path: Path) -> None:
@@ -60,7 +64,12 @@ def test_settings_are_read_defensively(tmp_path: Path) -> None:
     assert config(php=["symfony", "php"]).php == ("symfony", "php")
     assert config(php="C:/Program Files/php 8/php.exe").php == ("C:/Program Files/php 8/php.exe",)
     assert config(php=3, console=[], timeout="x", command_timeout=-1, live="yes") == plugin.Config(
-        live=False, php=("php",), console="bin/console", timeout=30.0, command_timeout=120.0
+        live=False,
+        php=("php",),
+        command=(),
+        console="bin/console",
+        timeout=30.0,
+        command_timeout=120.0,
     )
 
 
@@ -74,3 +83,19 @@ def test_docs_cover_commands_settings_and_version() -> None:
     changelog = (FOLDER / "CHANGELOG.md").read_text(encoding="utf-8")
     sections = re.findall(r"^## \[([^\]]+)\]", changelog, re.MULTILINE)
     assert data["version"] in sections or sections[0] == "Unreleased"
+
+
+def test_a_setting_has_the_type_of_its_default() -> None:
+    """The editor reads a value of another type than the default's as a problem."""
+    settings = manifest_json()["contributes"]["settings"]
+    assert isinstance(settings["php"]["default"], str)
+    assert settings["console_command"]["default"] == []
+
+
+def test_console_command_is_the_whole_command(tmp_path: Path) -> None:
+    full = ["docker", "compose", "exec", "-T", "php", "php", "bin/console"]
+    ctx = SfContext(SfWindow(tmp_path), {"console_command": full, "php": "C:/php 8/php.exe"})
+    config = plugin.SymfonyMap(ctx).config()
+    assert config.command == tuple(full) and config.php == ("C:/php 8/php.exe",)
+    bad = SfContext(SfWindow(tmp_path), {"console_command": ["docker", 3]})
+    assert plugin.SymfonyMap(bad).config().command == ()

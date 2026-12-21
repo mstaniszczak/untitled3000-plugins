@@ -59,12 +59,17 @@
       "php": {
         "scope": "machine",
         "default": "php",
-        "description": "The PHP that runs bin/console (trusted folders only): a program name or path (a space in the path is fine; a bare name is looked up in PATH, never in the project), or a list such as [\"docker\", \"compose\", \"exec\", \"-T\", \"php\", \"php\"]; on Windows a .cmd shim must be written out in full"
+        "description": "The PHP program that runs bin/console (trusted folders only): a name or a path (a space in the path is fine). A bare name is looked up in the PATH folders, never in the project; on Windows .exe is added, a .cmd shim must be written out in full. For PHP in a container or the Symfony CLI use console_command instead"
       },
       "console": {
         "scope": "machine",
         "default": "bin/console",
         "description": "The console script, relative to the project folder"
+      },
+      "console_command": {
+        "scope": "machine",
+        "default": [],
+        "description": "The complete command that runs the console, as a list, instead of php + console, e.g. [\"docker\", \"compose\", \"exec\", \"-T\", \"php\", \"php\", \"bin/console\"] or [\"symfony\", \"console\"]; the arguments of the call (debug:router --format=json ...) follow. Empty = php and console. The first item is looked up like php; used only in a trusted folder"
       },
       "timeout": {
         "default": 30,
