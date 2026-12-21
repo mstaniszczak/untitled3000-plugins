@@ -137,13 +137,30 @@ class Psr4:
         return seen
 
 
-def is_symfony_project(root: Path) -> bool:
-    """A ``bin/console``, a ``symfony.lock`` or symfony/framework-bundle in composer.json."""
-    if (root / "bin" / "console").is_file() or (root / "symfony.lock").is_file():
-        return True
+def has_marker(root: Path) -> bool:
+    """A ``bin/console`` or a ``symfony.lock`` (two stats: fine on the GUI thread)."""
+    return (root / "bin" / "console").is_file() or (root / "symfony.lock").is_file()
+
+
+def composer_requires_symfony(root: Path) -> bool:
+    """symfony/framework-bundle in composer.json (reads the file: a worker thread)."""
     data = read_json(root, root / "composer.json")
     require = data.get("require") if isinstance(data, dict) else None
     return isinstance(require, dict) and "symfony/framework-bundle" in require
+
+
+def is_symfony_project(root: Path) -> bool:
+    """A ``bin/console``, a ``symfony.lock`` or symfony/framework-bundle in composer.json."""
+    return has_marker(root) or composer_requires_symfony(root)
+
+
+_COMMAND_NAME = re.compile(r"[A-Za-z0-9_:.\-]+")
+
+
+def valid_command(name: str) -> bool:
+    """A console command name: letters, digits and ``_ : . -``, not starting with ``-`` (it
+    must never be taken for an option of ``bin/console``)."""
+    return _COMMAND_NAME.fullmatch(name) is not None and not name.startswith("-")
 
 
 def read_json(root: Path, path: Path) -> object:
@@ -396,7 +413,7 @@ def read_commands(
         for attr in php.attributes(text):
             if attr.short == "AsCommand" and attr.target.kind == "class":
                 name = php.string(attr.get("name", 0))
-                if name:
+                if name and valid_command(name):
                     description = php.string(attr.get("description", 1)) or ""
                     line = php.line_of(text, attr.offset)
                     out.append(Command(name, description, str(path), line))

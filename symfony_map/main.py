@@ -35,6 +35,7 @@ from .refs import completion_at, ref_at
 
 NAME = "symfony_map"
 ROUTES_VIEW = "routes"
+HINT_ID = "::hint"
 SYNTAXES = ("php", "twig")
 DEFINITION_SYNTAXES = lookup.SYNTAXES  # also Stimulus attributes in plain HTML
 WATCHED_SUFFIXES = (".php", ".twig", ".yaml", ".yml")
@@ -59,25 +60,31 @@ class Config:
 @dataclass
 class Project:
     root: Path
-    psr4: scan.Psr4
-    routes: list[scan.Route] | None = None
-    static_routes: list[scan.Route] | None = None  # what hovers and completion read (no console)
+    psr4: scan.Psr4 | None = None  # read in a worker thread when first needed
+    routes: list[scan.Route] | None = None  # what the console (or an asked-for reading) said
+    routes_stale: bool = False  # a save / setting / trust change came after it
+    static_routes: list[scan.Route] | None = None  # the source's list (hover, completion, ...)
     commands: list[scan.Command] | None = None
+    commands_stale: bool = False
     templates: dict[str, str] | None = None
     paths: tuple[str, ...] = ()  # the editor's file list as of the last snapshot
     version: int = -1
     ready: bool = True
-    mode: str = ""  # "live" | "static" once the routes were read
+    generation: int = 0  # up by one on every forget(): older readings are not stored
+    mode: str = ""  # "live" | "static" once the routes were asked for
     note: str = ""  # why live reading was not used
     told: bool = False
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # the source readings
+    console_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one console at a time
 
     def forget(self) -> None:
-        self.routes = self.static_routes = self.commands = self.templates = None
-        self.version = -1
-        self.mode = self.note = ""
+        """A save, a setting or the trust changed: drop what the source said and mark what the
+        console said as possibly out of date. Reads nothing and starts nothing."""
+        self.generation += 1
+        self.routes_stale = self.routes is not None
+        self.commands_stale = self.commands is not None
+        self.static_routes = self.templates = self.psr4 = None
         self.told = False
-        self.psr4 = scan.Psr4.read(self.root)
         index.forget(str(self.root))
 
     def shown(self, path: str) -> str:
@@ -108,12 +115,18 @@ class RoutesTree(api.TreeDataProvider):
         p = self.plugin.project()
         if p is None:
             return []
-        live = self.plugin.live_allowed(p)
-        cfg = self.plugin.config()
+        asked = self.plugin.live_allowed(p)
 
         async def load() -> list[api.TreeItem]:
-            routes = await self.plugin.get_routes(p, cfg, live)
-            return [
+            """Never starts the console: what it said last (marked when it may be out of
+            date), else the source's list."""
+            routes = p.routes if p.routes is not None else await self.plugin.static_routes(p)
+            hint = None
+            if p.routes is None and asked:
+                hint = "Reading the source: Symfony: Refresh asks bin/console"
+            elif p.routes is not None and p.routes_stale:
+                hint = "May be out of date: Symfony: Refresh asks bin/console again"
+            items = [
                 api.TreeItem(
                     r.name,
                     r.name,
@@ -122,12 +135,17 @@ class RoutesTree(api.TreeDataProvider):
                     icon="function",
                     context="route",
                 )
-                for r in routes
-            ]
+                for r in sorted(routes, key=lambda r: (r.name.startswith("_"), r.name))
+            ]  # the project's routes first, the framework's (_profiler, ...) last
+            if hint:
+                items.insert(0, api.TreeItem(HINT_ID, hint, icon="info"))
+            return items
 
         return load()
 
     def on_activate(self, item: api.TreeItem) -> None:
+        if item.id == HINT_ID:
+            return
         self.plugin.open_route(item.id)
 
 
@@ -136,6 +154,8 @@ class SymfonyMap:
         self.ctx = ctx
         self.projects: dict[Path, Project] = {}
         self.not_symfony: dict[Path, float] = {}
+        self.composer_known: dict[Path, bool] = {}
+        self.detecting: set[Path] = set()
         self.tree: api.TreeView | None = None
 
     def activate(self) -> None:
@@ -201,21 +221,39 @@ class SymfonyMap:
             return None
         p = self.projects.get(root)
         if p is None:
-            now = time.monotonic()
-            if now - self.not_symfony.get(root, -NOT_SYMFONY_TTL) < NOT_SYMFONY_TTL:
+            if not (scan.has_marker(root) or self.composer_known.get(root)):
+                self.detect(root)
                 return None
-            if not scan.is_symfony_project(root):
-                self.not_symfony[root] = now
-                return None
-            p = self.projects[root] = Project(root, scan.Psr4.read(root))
+            p = self.projects[root] = Project(root)
         files = self.project_files(root)
         if files is not None:
-            if files.version != p.version:
-                p.forget()
+            if files.version != p.version or not files.ready:
+                p.forget()  # also while the editor's first scan runs: read again after it
             p.paths, p.version, p.ready = tuple(files.paths), files.version, files.ready
-            if not files.ready:
-                p.version = -1  # read again once the editor's first scan is through
         return p
+
+    def detect(self, root: Path) -> None:
+        """A folder with no ``bin/console`` / ``symfony.lock``: look into ``composer.json`` once,
+        in a worker thread (the answer is used from the next call on)."""
+        now = time.monotonic()
+        if root in self.detecting or root in self.composer_known:
+            return
+        if now - self.not_symfony.get(root, -NOT_SYMFONY_TTL) < NOT_SYMFONY_TTL:
+            return
+        self.not_symfony[root] = now
+        self.detecting.add(root)
+
+        def done(found: bool) -> None:
+            self.detecting.discard(root)
+            self.composer_known[root] = found
+            if found and self.tree is not None:
+                self.tree.refresh()
+
+        self.ctx.run_async(
+            asyncio.to_thread(scan.composer_requires_symfony, root),
+            on_done=done,
+            on_error=lambda _e: self.detecting.discard(root),
+        )
 
     def project_files(self, root: Path) -> Any:
         """The editor's file list of ``root`` (API 1.9; None: not known)."""
@@ -235,33 +273,79 @@ class SymfonyMap:
             self.tree.refresh()
 
     # -- reading (the editor's asyncio loop; blocking work in a thread) --------------------
-    async def get_routes(
-        self, p: Project, cfg: Config, live: bool, *, quiet: bool = False
-    ) -> list[scan.Route]:
-        """The routes. ``quiet`` (hover, completion, go to definition): never starts the
-        console - the static reading, kept apart until a command asks for the live one."""
-        paths, p_version = p.paths, p.version
+    async def psr4(self, p: Project) -> scan.Psr4:
+        psr4, generation = p.psr4, p.generation
+        if psr4 is None:
+            psr4 = await asyncio.to_thread(scan.Psr4.read, p.root)
+            if p.generation == generation:
+                p.psr4 = psr4
+        return psr4
+
+    async def static_routes(self, p: Project) -> list[scan.Route]:
+        """The routes the source says; never starts a process."""
         async with p.lock:
-            if p.routes is not None:
-                return p.routes
-            if quiet and live:
-                if p.static_routes is None:
-                    p.static_routes = await bounded(scan.read_routes, p.root, p.psr4, paths)
+            if p.static_routes is not None:
                 return p.static_routes
-            routes, mode, note = await bounded(_read_routes, p, cfg, live, paths)
-            if p.version == p_version and p_version >= 0:  # not while the file list moves on
-                p.routes, p.mode, p.note = routes, mode, note
+            generation, paths = p.generation, p.paths
+            routes = await bounded(scan.read_routes, p.root, await self.psr4(p), paths)
+            if p.generation == generation:  # not a reading that began before a save
+                p.static_routes = routes
+            return routes
+
+    async def quiet_routes(self, p: Project) -> list[scan.Route]:
+        """Hover, completion, go to definition: the console's list while it is fresh, else the
+        source's. Never starts the console."""
+        if p.routes is not None and not p.routes_stale:
+            return p.routes
+        return await self.static_routes(p)
+
+    async def asked_routes(self, p: Project, cfg: Config) -> list[scan.Route]:
+        """The user asked (a command): the console's list in a trusted folder - read again when
+        it may be out of date - else the source's. One console per project at a time."""
+        async with p.console_lock:
+            if p.routes is not None and not p.routes_stale:
+                return p.routes
+            live = self.live_allowed(p)
+            generation, paths = p.generation, p.paths
+            psr4 = await self.psr4(p)
+            routes, mode, note = await bounded(_read_routes, p, psr4, cfg, live, paths)
+            if p.generation == generation:
+                p.routes, p.mode, p.note, p.routes_stale = routes, mode, note, False
             return routes
 
     async def get_templates(self, p: Project) -> dict[str, str]:
-        if p.templates is None:
-            p.templates = await bounded(scan.read_templates, p.root, p.paths)
-        return p.templates
+        async with p.lock:
+            if p.templates is None:
+                generation = p.generation
+                found = await bounded(scan.read_templates, p.root, p.paths)
+                if p.generation != generation:
+                    return found
+                p.templates = found
+            return p.templates
 
-    async def get_commands(self, p: Project, cfg: Config, live: bool) -> list[scan.Command]:
-        if p.commands is None:
-            p.commands = await bounded(_read_commands, p, cfg, live, p.paths)
-        return p.commands
+    async def asked_commands(self, p: Project, cfg: Config) -> list[scan.Command]:
+        async with p.console_lock:
+            if p.commands is not None and not p.commands_stale:
+                return p.commands
+            live = self.live_allowed(p)
+            generation, paths = p.generation, p.paths
+            psr4 = await self.psr4(p)
+            found = await bounded(_read_commands, p, psr4, cfg, live, paths)
+            if p.generation == generation:
+                p.commands, p.commands_stale = found, False
+            return found
+
+    async def template_uses(self, p: Project, name: str) -> list[scan.TemplateUse]:
+        return await bounded(
+            scan.template_uses,
+            p.root,
+            name,
+            await self.psr4(p),
+            p.paths,
+        )
+
+    async def entities(self, p: Project) -> list[scan.Entity]:
+        return await bounded(scan.read_entities, p.root, await self.psr4(p), p.paths)
 
     def run(
         self,
@@ -321,12 +405,11 @@ class SymfonyMap:
         ref = ref_at(line, col)
         if ref is None or ref.kind != "route":
             return None
-        cfg, live = self.config(), self.live_allowed(p)
 
         async def route() -> list[api.Location]:
             return [
                 api.Location(Path(r.file), r.line, title=f"{r.name} → {r.action or r.path}")
-                for r in await self.get_routes(p, cfg, live, quiet=True)
+                for r in await self.quiet_routes(p)
                 if r.name == ref.name and r.file
             ]
 
@@ -375,7 +458,6 @@ class SymfonyMap:
         ref = ref_at(text, col)
         if ref is None:
             return None
-        cfg, live = self.config(), self.live_allowed(p)
         region = api.Region(begin + ref.begin, begin + ref.end)
 
         async def describe() -> api.Hover | None:
@@ -386,7 +468,7 @@ class SymfonyMap:
                         f"Template `{ref.name}` — **not found** in `templates/`", region
                     )
                 return api.Hover(f"Template `{ref.name}`\n\n`{p.shown(path)}`", region)
-            for r in await self.get_routes(p, cfg, live, quiet=True):
+            for r in await self.quiet_routes(p):
                 if r.name == ref.name:
                     action = f" → `{r.controller}`" if r.controller else ""
                     return api.Hover(f"Route **{r.name}**\n\n`{r.verbs} {r.path}`{action}", region)
@@ -404,7 +486,6 @@ class SymfonyMap:
         ref = completion_at(text, col)
         if ref is None:
             return None
-        cfg, live = self.config(), self.live_allowed(p)
         replace = api.Region(begin + ref.begin, begin + ref.end)
 
         async def items() -> list[api.CompletionItem]:
@@ -422,7 +503,7 @@ class SymfonyMap:
                     documentation=r.controller or None,
                     replace=replace,
                 )
-                for r in await self.get_routes(p, cfg, live, quiet=True)
+                for r in await self.quiet_routes(p)
             ]
 
         return items()
@@ -444,7 +525,7 @@ class SymfonyMap:
         p = self.project()
         if p is None:
             return
-        route = next((r for r in p.routes or [] if r.name == name), None)
+        route = next((r for r in p.routes or p.static_routes or [] if r.name == name), None)
         window = self.ctx.window
         if route is None or window is None:
             return
@@ -455,11 +536,28 @@ class SymfonyMap:
 
     def cmd_toggle_routes_pane(self, c: api.CommandContext) -> None:
         self.ctx.commands.execute("plugins.toggle_pane", {"pane": f"{NAME}.{ROUTES_VIEW}"})
+        self.ask_routes(c)  # the user opened it: this is the one place the console may run
+
+    def ask_routes(self, c: api.CommandContext) -> None:
+        """A command of the user: read the routes from the console (trusted folder) and show
+        them in the pane."""
+        p = self.project()
+        if p is None:
+            return
+        tree = self.tree
+
+        def done(_routes: list[scan.Route]) -> None:
+            self.announce(p)
+            if tree is not None:
+                tree.refresh()
+
+        self.run(self.asked_routes(p, self.config()), done, "reading routes")
 
     def cmd_refresh(self, c: api.CommandContext) -> None:
         self.forget_all()
         if c.window is not None:
             c.window.status_message("Symfony: the project will be read again")
+        self.ask_routes(c)
 
     def cmd_go_to_route(self, c: api.CommandContext) -> None:
         p = self._project_or_say()
@@ -480,7 +578,7 @@ class SymfonyMap:
                 items, lambda item: self.open_route(item.payload), placeholder="Route name or path"
             )
 
-        self.run(self.get_routes(p, self.config(), self.live_allowed(p)), done, "reading routes")
+        self.run(self.asked_routes(p, self.config()), done, "reading routes")
 
     def cmd_uses_of_template(self, c: api.CommandContext) -> None:
         p = self._project_or_say()
@@ -506,7 +604,7 @@ class SymfonyMap:
                 placeholder=f"Uses of {name}",
             )
 
-        self.run(bounded(scan.template_uses, p.root, name, p.psr4, p.paths), done, "searching")
+        self.run(self.template_uses(p, name), done, "searching")
 
     def _template_of(self, view: api.View, p: Project) -> str | None:
         selections = view.selections()
@@ -534,7 +632,7 @@ class SymfonyMap:
             if entities and self.ctx.commands.exists("markdown.toggle_preview"):
                 self.ctx.commands.execute("markdown.toggle_preview")
 
-        self.run(bounded(scan.read_entities, p.root, p.psr4, p.paths), done, "reading entities")
+        self.run(self.entities(p), done, "reading entities")
 
     def cmd_run_console_command(self, c: api.CommandContext, command: str | None = None) -> None:
         p = self._project_or_say()
@@ -552,16 +650,19 @@ class SymfonyMap:
             return
 
         def start(name: str) -> None:
+            if not scan.valid_command(name):
+                window.status_message(f"Symfony: {name!r} is not a console command name")
+                return
             window.status_message(f"Symfony: running {name}…")
 
-            def show(output: str) -> None:
-                text = output[:MAX_OUTPUT_CHARS] or "(no output)\n"
-                window.new_file(text, title=f"bin/console {name}")
+            def show(result: console.Result) -> None:
+                window.new_file(command_tab(result), title=f"bin/console {name}")
 
-            work = asyncio.to_thread(
-                console.run, cfg.php, cfg.console, [name], cwd=p.root, timeout=cfg.command_timeout
-            )
-            self.run(work, show, name)
+            async def work() -> console.Result:
+                async with p.console_lock:  # one console per project at a time
+                    return await bounded(_run_command, cfg, p.root, name)
+
+            self.run(work(), show, name)
 
         if command:
             start(command)
@@ -576,11 +677,51 @@ class SymfonyMap:
                 items, lambda item: start(item.payload), placeholder="Console command to run"
             )
 
-        self.run(self.get_commands(p, cfg, self.live_allowed(p)), done, "reading commands")
+        self.run(self.asked_commands(p, cfg), done, "reading commands")
+
+
+def _run_command(
+    cfg: Config, root: Path, name: str, budget: index.Budget | None = None
+) -> console.Result:
+    """Worker thread: the command, ended with its children when the editor cancels."""
+    return console.execute(
+        cfg.php,
+        cfg.console,
+        [name],
+        cwd=root,
+        timeout=cfg.command_timeout,
+        cancel=budget.cancel if budget else None,
+    )
+
+
+def command_tab(r: console.Result) -> str:
+    """The text of the output tab: what the command printed, its errors and how it ended - also
+    for a command that failed or was stopped."""
+    text = r.out[:MAX_OUTPUT_CHARS]
+    if r.err.strip():
+        text += ("" if text.endswith("\n") or not text else "\n") + "\n--- stderr ---\n" + r.err
+    if r.timed_out:
+        end = "stopped: it ran longer than the time limit (symfony_map.command_timeout)"
+    elif r.cancelled:
+        end = "stopped: cancelled"
+    elif r.code is None:
+        end = "stopped: more output than the limit"
+    else:
+        end = f"exit code {r.code}"
+    if r.cut and r.code is not None:
+        end += " (output cut at the limit)"
+    if not text.strip():
+        text = "(no output)"
+    return f"{text.rstrip()}\n\n[{end}]\n"
 
 
 def _read_routes(
-    p: Project, cfg: Config, live: bool, paths: tuple[str, ...], budget: index.Budget | None = None
+    p: Project,
+    psr4: scan.Psr4,
+    cfg: Config,
+    live: bool,
+    paths: tuple[str, ...],
+    budget: index.Budget | None = None,
 ) -> tuple[list[scan.Route], str, str]:
     """Worker thread: ``(routes, mode, note)``."""
     note = ""
@@ -592,15 +733,17 @@ def _read_routes(
                 ["debug:router", "--format=json"],
                 cwd=p.root,
                 timeout=cfg.timeout,
+                cancel=budget.cancel if budget else None,
             )
-            return console.parse_routes(text, p.psr4, p.root), "live", ""
+            return console.parse_routes(text, psr4, p.root), "live", ""
         except console.ConsoleError as e:
             note = str(e)
-    return scan.read_routes(p.root, p.psr4, paths, budget), "static", note
+    return scan.read_routes(p.root, psr4, paths, budget), "static", note
 
 
 def _read_commands(
     p: Project,
+    psr4: scan.Psr4,
     cfg: Config,
     live: bool,
     paths: tuple[str, ...],
@@ -609,12 +752,17 @@ def _read_commands(
     if live:
         try:
             text = console.run(
-                cfg.php, cfg.console, ["list", "--format=json"], cwd=p.root, timeout=cfg.timeout
+                cfg.php,
+                cfg.console,
+                ["list", "--format=json"],
+                cwd=p.root,
+                timeout=cfg.timeout,
+                cancel=budget.cancel if budget else None,
             )
             return console.parse_commands(text)
         except console.ConsoleError:
             pass
-    return scan.read_commands(p.root, p.psr4, paths, budget)
+    return scan.read_commands(p.root, psr4, paths, budget)
 
 
 _plugin: SymfonyMap | None = None

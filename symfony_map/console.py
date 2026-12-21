@@ -17,11 +17,12 @@ import sys
 import threading
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .index import inside
-from .scan import Command, Psr4, Route, locate
+from .scan import Command, Psr4, Route, locate, valid_command
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MAX_OUTPUT = 4_000_000  # bytes read from a console call; more ends it
@@ -105,7 +106,20 @@ def _drain(stream: Any, sink: bytearray, limit: int, over: threading.Event) -> N
                 over.set()
 
 
-def run(
+@dataclass(frozen=True, slots=True)
+class Result:
+    """What a console call left: both streams (cut at the limits), the exit code (None when it
+    was ended), and why it was ended."""
+
+    out: str
+    err: str
+    code: int | None
+    timed_out: bool = False
+    cancelled: bool = False
+    cut: bool = False  # more than ``max_output`` bytes came
+
+
+def execute(
     php: Sequence[str],
     console: str,
     args: Sequence[str],
@@ -114,11 +128,12 @@ def run(
     timeout: float,
     env: Mapping[str, str] | None = None,
     max_output: int = MAX_OUTPUT,
-) -> str:
-    """The output of ``php bin/console <args>`` (stdout; stderr when it failed). The program
-    is looked up by :func:`find_program`, the call is ended with its children after
-    ``timeout`` seconds or when it prints more than ``max_output`` bytes (what came so far
-    is returned), and the console script must lie inside ``cwd``."""
+    cancel: threading.Event | None = None,
+) -> Result:
+    """Run ``php bin/console <args>``. The program is looked up by :func:`find_program`; the
+    call is ended with its children after ``timeout`` seconds, when ``cancel`` is set or when
+    it prints more than ``max_output`` bytes; the console script must lie inside ``cwd``.
+    ``ConsoleError`` when it cannot be started at all."""
     environment = dict(os.environ if env is None else env)
     script = cwd / console
     if not inside(str(cwd), str(script)) or not script.is_file():
@@ -154,28 +169,59 @@ def run(
     for t in readers:
         t.start()
     deadline = time.monotonic() + max(timeout, 0.05)
-    timed_out = False
+    timed_out = cancelled = False
     while proc.poll() is None:
         if over.is_set():
+            break
+        if cancel is not None and cancel.is_set():
+            cancelled = True
             break
         if time.monotonic() > deadline:
             timed_out = True
             break
         time.sleep(0.02)
-    if proc.poll() is None:
+    ended = proc.poll() is None
+    if ended:
         kill_tree(proc)
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=5)
     for t in readers:
         t.join(timeout=2)
-    if timed_out:
+    return Result(
+        out.decode("utf-8", "replace"),
+        err.decode("utf-8", "replace"),
+        None if ended else proc.returncode,
+        timed_out,
+        cancelled,
+        over.is_set(),
+    )
+
+
+def run(
+    php: Sequence[str],
+    console: str,
+    args: Sequence[str],
+    *,
+    cwd: Path,
+    timeout: float,
+    env: Mapping[str, str] | None = None,
+    max_output: int = MAX_OUTPUT,
+    cancel: threading.Event | None = None,
+) -> str:
+    """The output of ``php bin/console <args>`` (stdout); ``ConsoleError`` when it failed, ran
+    out of time or was cancelled. Output over ``max_output`` bytes is cut."""
+    r = execute(
+        php, console, args, cwd=cwd, timeout=timeout, env=env, max_output=max_output, cancel=cancel
+    )
+    if r.cancelled:
+        raise ConsoleError(f"bin/console {args[0]} was cancelled")
+    if r.timed_out:
         raise ConsoleError(f"bin/console {args[0]} took longer than {timeout:g} s")
-    text = out.decode("utf-8", "replace")
-    if proc.returncode != 0 and not over.is_set():
-        lines = (err.decode("utf-8", "replace").strip() or text.strip()).splitlines()
+    if r.code != 0 and not r.cut:
+        lines = (r.err.strip() or r.out.strip()).splitlines()
         first = next((line.strip() for line in lines if line.strip()), "no message")
-        raise ConsoleError(f"bin/console {args[0]} failed (exit {proc.returncode}): {first[:200]}")
-    return text
+        raise ConsoleError(f"bin/console {args[0]} failed (exit {r.code}): {first[:200]}")
+    return r.out
 
 
 def _json(text: str, what: str) -> Any:
@@ -216,6 +262,9 @@ def parse_commands(text: str) -> list[Command]:
     out = [
         Command(str(c["name"]), str(c.get("description") or ""))
         for c in commands
-        if isinstance(c, dict) and c.get("name") and not c.get("hidden")
+        if isinstance(c, dict)
+        and isinstance(c.get("name"), str)
+        and valid_command(c["name"])
+        and not c.get("hidden")
     ]
     return sorted(out, key=lambda c: c.name)
