@@ -197,9 +197,15 @@ def default_route_name(fqcn: str, method: str) -> str:
     return name.replace("__", "_")
 
 
+_MAPPED = re.compile(r"\{(\w+):\w+\}")
+
+
 def _join(prefix: str, path: str) -> str:
-    joined = "/" + "/".join(p for p in (prefix.strip("/"), path.strip("/")) if p)
-    return joined if joined != "/" or not prefix else "/" + prefix.strip("/")
+    """Symfony's way: the prefix, then the path (a path of ``/`` keeps its slash:
+    ``/admin/post`` + ``/`` is ``/admin/post/``)."""
+    joined = prefix.rstrip("/") + ("/" + path.lstrip("/") if path else "")
+    joined = joined if joined.startswith("/") else "/" + joined
+    return _MAPPED.sub(r"{\1}", joined)  # {id:post} (entity mapping) is {id} to the router
 
 
 def _is_route(attr: php.Attribute) -> bool:
