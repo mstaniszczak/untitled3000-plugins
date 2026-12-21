@@ -358,8 +358,18 @@ class Index:
         if hit is not None:
             return hit.value  # type: ignore[return-value]
         value = build(text)
-        _cache.put(key, stamp, value, len(text))
+        _cache.put(key, stamp, value, weight_of(value))
         return value
+
+
+def weight_of(value: object) -> int:
+    """About how many characters a kept value holds (a string: its length; a list or tuple: its
+    items, each at least a few dozen for the object itself): what the cache's bound counts."""
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, (list, tuple)):
+        return 64 + sum(weight_of(v) + 16 for v in value)
+    return 48
 
 
 # -- text helpers -----------------------------------------------------------------------------
