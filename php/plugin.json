@@ -309,6 +309,10 @@
         "scope": "machine",
         "description": "the PHP the debugger runs scripts with (e.g. \"C:/tools/php/php.exe\", a space in the path is fine); empty = php on PATH. The launch key \"runtimeExecutable\" wins. PHP needs the Xdebug 3 extension. Not used when listening for Xdebug (no \"program\")"
       },
+      "builtin_definitions": {
+        "default": true,
+        "description": "go to definition (F12, Ctrl+click) without a language server, for PHP and Twig files: classes (through Composer), members, functions, variables, CSS classes and JavaScript functions of the markup; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+      },
       "intelephense.php_version": {
         "default": "",
         "description": "PHP version intelephense checks the code against (e.g. \"8.3.0\"); empty = intelephense's own choice (from composer.json, else the newest). lsp.servers.intelephense.settings wins over this"

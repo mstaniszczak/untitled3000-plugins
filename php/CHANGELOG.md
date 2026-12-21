@@ -36,4 +36,14 @@ All notable changes to this plugin are documented here. The format follows
   `taskkill` and PHP start by their full paths, requests wait for the breakpoints, a hover never runs code,
   the port is held exclusively on Windows.
 - Setting `php.debug.php_executable` (machine). PHP lookup: `runtimeExecutable`, the setting, `PATH`.
-- Not yet: outline, go to definition without a server.
+- Needs editor 0.10.1 (plugin API 1.9.0); on 0.10.0 the pack runs as before without these:
+  - The **outline** of PHP files (Outline pane, Goto Anything `@`, breadcrumb) without a
+    server: namespaces, classes, interfaces, traits, enums, methods, properties, constants,
+    functions with visibility, types and signatures; PHP 8.4 syntax; shown before the
+    language server's symbols. Based on untitled3000#10 by bstaniszczak.
+  - **Go to definition** without a server for PHP and Twig, asked only when the language
+    server found nothing: classes (also in `vendor/`, found through Composer), members,
+    functions, constants, variables, and in markup CSS classes / ids, JavaScript handlers and
+    `href` / `src` files. Reads the editor's file list and unsaved tabs, never runs PHP, never
+    reads outside the project; keeps at most about 8 million characters, stops at a deadline.
+    Setting `php.builtin_definitions` (default on).

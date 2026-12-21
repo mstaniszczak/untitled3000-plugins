@@ -129,6 +129,7 @@ def test_settings_naming_programs_are_machine_settings() -> None:
         "debug.php_executable",
     }
     assert set(settings) == {
+        "builtin_definitions",
         "intelephense.php_version",
         "intelephense.max_file_size",
         "twiggy.framework",

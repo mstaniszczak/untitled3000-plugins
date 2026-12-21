@@ -1,8 +1,7 @@
 # PHP, Twig and dotenv (`php`)
 
 PHP, Twig and `.env` files for [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-as a language pack: colours, language servers and debugging with Xdebug.
-Outline and go to definition without a server are **not there yet**.
+as a language pack: colours, language servers, debugging with Xdebug and, on editor 0.10.1, the outline and go to definition without a server.
 
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
 [bstaniszczak](https://github.com/bstaniszczak).
@@ -35,7 +34,8 @@ e.g. `{"*.tpl": "twig"}`.
 
 ## Requirements
 
-- **Untitled 3000 0.10.0 or newer** (plugin API 1.8.0).
+- **Untitled 3000 0.10.0 or newer** (plugin API 1.8.0). The outline and go to definition
+  without a server need **0.10.1 or newer** (plugin API 1.9.0); on 0.10.0 the pack works as before without them.
 - [Node.js](https://nodejs.org) for intelephense and twiggy, [PHP](https://www.php.net) for twiggy's Symfony
   knowledge, and PHP with [Composer](https://getcomposer.org) for phpactor (Linux / macOS).
 - The plugin itself uses only the Python standard library and the editor's plugin API.
@@ -236,6 +236,7 @@ All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per proj
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `php.builtin_definitions` | `true` | go to definition without a language server (needs editor 0.10.1); `false` switches it off |
 | `php.intelephense.php_version` | `""` | PHP version intelephense checks against (`"8.3.0"`); empty = its own choice |
 | `php.intelephense.max_file_size` | `5000000` | PHP files larger than this (bytes) are not indexed; at most `100000000` |
 | `php.debug.php_executable` | `""` | the PHP the debugger runs scripts with; empty = `php` on `PATH`. The launch key `runtimeExecutable` wins. Machine setting |
@@ -267,7 +268,7 @@ Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`).
 
 ## Not there yet
 
-Outline and go to definition without a language server are planned for later releases.
+Go to definition without a server does not know Symfony's routes, templates or translation keys (the Symfony Map plugin does), and not CSS / JavaScript files as a starting point (those packs come later).
 
 
 ## Tests
