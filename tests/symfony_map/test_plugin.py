@@ -201,7 +201,7 @@ def test_live_reading_in_a_trusted_folder(project: Path) -> None:
     ctx.run_all()
     text, title, _ = window.new_files[-1]
     assert title == "bin/console cache:clear"
-    assert text == "ran cache:clear --no-interaction --no-ansi in shop\n"
+    assert text == "ran cache:clear --no-interaction --no-ansi in shop\n\n[exit code 0]\n"
 
 
 @needs_php
