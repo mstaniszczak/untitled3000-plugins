@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
 ### Added
 
 - The first version: the C / C++ support Untitled 3000 had built in until 0.9, as a
@@ -31,3 +33,5 @@ All notable changes to this plugin are documented here. The format follows
 - A `clang-format` formatter for **Format: Format File** (new with editor 0.10; not on save
   by default). It is found on `PATH` (not in LLVM's folders: formatters have no search
   folders) or through `format.formatters.clang-format.command`.
+
+[0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/cpp/v0.1.0
