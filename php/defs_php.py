@@ -28,6 +28,7 @@ import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from itertools import islice
 
 from . import defs_composer, defs_markup
 from .defs_index import Index, Location, args_end, location, token_at
@@ -876,8 +877,8 @@ def _guess_members(index: Index, name: str, is_call: bool) -> list[Location]:
                 same = child.name.lower() == name.lower() if is_call else child.name == name
                 if child.kind in kinds and same:
                     out.append(location(f, text, child.name_start, name))
-        if len(out) >= MAX_GUESSES:
-            return out[:MAX_GUESSES]
+                    if len(out) >= MAX_GUESSES:
+                        return out
     return out
 
 
@@ -907,9 +908,9 @@ def _function_definitions(
                 continue
             fq = f"{ns}\\{n.name}".lower() if ns else n.name.lower()
             if fq in wanted:
-                found.setdefault(wanted.index(fq), []).append(
-                    location(path, text, n.name_start, name)
-                )
+                same = found.setdefault(wanted.index(fq), [])
+                if len(same) < MAX_GUESSES:  # each costs a walk over the text
+                    same.append(location(path, text, n.name_start, name))
 
     collect(ctx.path, ctx.text, _outline_of_text(index, ctx.path, ctx.text))
     if 0 in found:
@@ -938,7 +939,9 @@ def _constant_definitions(index: Index, name: str) -> list[Location]:
         for n, _ in _walk(_outline_of(index, f)):
             if n.kind == "constant" and n.name == name and n.visibility == "":
                 out.append(location(f, text, n.name_start, name))
-        for m in define.finditer(text):
+                if len(out) >= MAX_GUESSES:
+                    return out
+        for m in islice(define.finditer(text), MAX_GUESSES):
             out.append(location(f, text, m.start(1), name))
         if len(out) >= MAX_GUESSES:
             break

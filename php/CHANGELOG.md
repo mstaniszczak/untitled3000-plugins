@@ -48,4 +48,5 @@ All notable changes to this plugin are documented here. The format follows
     reads outside the project (a Composer path repository linked in from elsewhere is
     outside: no answer); keeps at most about 8 million characters, frees them after 60 idle
     seconds and when the editor no longer has the folder open; stops at a deadline.
+    At most 60 places are listed, however often a name is declared.
     Setting `php.builtin_definitions` (default on).

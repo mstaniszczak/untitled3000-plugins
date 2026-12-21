@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable
+from itertools import islice
 
 from .defs_index import Index, Location, blank, location, same_path, token_at
 
@@ -294,6 +295,8 @@ def _selector_definitions(
             if tail in sel and has(sel) is not None:
                 p, _q = _point(chunk, s, e, sigil, name)
                 out.append(location(path, text, a + p, f"{label} — {sel.strip()}"))
+                if len(out) >= MAX_RESULTS:
+                    return _dedupe(out)
     for f in _stylesheets(index):
         if path and same_path(f, path):
             continue
@@ -365,10 +368,10 @@ def _patterns(name: str) -> list[re.Pattern[str]]:
 def _matches(path: str, text: str, name: str) -> list[Location]:
     out = []
     for p in _patterns(name):
-        for m in p.finditer(text):
+        for m in islice(p.finditer(text), MAX_RESULTS):  # each costs a walk over the text
             out.append(location(path, text, m.start(1), f"{name}()"))
     out.sort(key=lambda loc: (loc.line, loc.col))
-    return out
+    return out[:MAX_RESULTS]
 
 
 def _scripts(index: Index) -> list[str]:

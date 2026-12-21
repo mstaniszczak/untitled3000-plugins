@@ -4,6 +4,7 @@ leads there), and the limits every lookup keeps."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sys
@@ -1173,3 +1174,29 @@ def test_a_link_out_of_the_project_is_not_followed(project: Path, tmp_path_facto
     )
     (project / "src/ext.php").write_text("<?php\nuse Ext\\Secret;\nnew Secret();\n", "utf-8")
     assert defs(project, "src/ext.php", "Secret;", at=1) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "decl", "active", "text", "needle"),
+    [
+        ("lib.php", "function go() {}\n", "src/i.php", "<?php\ngo();\n", "go()"),
+        ("lib.php", "const GO = 1;\n", "src/i.php", "<?php\n$a = GO;\n", "GO"),
+        ("lib.php", "define('GO', 1);\n", "src/i.php", "<?php\n$a = GO;\n", "GO"),
+        ("lib.php", "class A { function go() {} }\n", "src/i.php", "<?php\n$u->go();\n", "go()"),
+        ("lib.js", "function go() {}\n", "templates/i.twig", '<p onclick="go()">', "go()"),
+        ("lib.css", ".go { a: b; }\n", "templates/i.twig", '<p class="go">', "go"),
+        ("lib.txt", "", "templates/i.twig", '<p class="go"><style>' + ".go{a:b}\n" * 500, "go"),
+    ],
+)
+def test_thousands_of_equal_names_give_a_short_list(
+    project: Path, name: str, decl: str, active: str, text: str, needle: str
+) -> None:
+    """Every result costs a walk over its file, so their number is limited, not only shown."""
+    (project / "src" / name).write_text(
+        ("<?php\n" if name.endswith(".php") else "") + decl * 500, encoding="utf-8"
+    )
+    path = project / active
+    path.write_text(text, encoding="utf-8")
+    request = Request("php" if active.endswith(".php") else "twig", text, text.index(needle) + 1)
+    found = find_definitions(dataclasses.replace(request, path=str(path)), _snapshot(project))
+    assert 1 <= len(found) <= 60
