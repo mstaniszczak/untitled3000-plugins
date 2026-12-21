@@ -2,7 +2,7 @@
   "name": "php",
   "display_name": "PHP, Twig and dotenv",
   "version": "0.1.0",
-  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default) and twiggy (Twig).",
+  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig).",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
@@ -248,7 +248,10 @@
         ],
         "enabled": false,
         "trusted_only": true,
-        "install_hint": "phpactor not found - install it with: composer global require phpactor/phpactor (or require it with --dev in the project)"
+        "install_hint": "phpactor not found - composer global require phpactor/phpactor (needs PHP with the posix extension: it does not run on native Windows)",
+        "hooks": {
+          "start": "hooks:phpactor_start"
+        }
       },
       {
         "name": "twiggy",
@@ -273,16 +276,16 @@
       },
       "intelephense.max_file_size": {
         "default": 5000000,
-        "description": "PHP files larger than this many bytes are not indexed by intelephense. lsp.servers.intelephense.settings wins over this"
+        "description": "PHP files larger than this many bytes are not indexed by intelephense (at most 100000000). lsp.servers.intelephense.settings wins over this"
       },
       "twiggy.framework": {
         "default": "symfony",
-        "description": "the framework twiggy reads routes, functions and globals from: \"symfony\", \"craft\", \"twig\" (plain Twig: set twiggy.vanilla_twig_environment_path) or \"ignore\"; it runs the project's PHP for that, so it is always \"ignore\" in a folder that is not trusted"
+        "description": "the framework twiggy reads routes, functions and globals from: \"symfony\", \"craft\", \"twig\" (plain Twig: set twiggy.vanilla_twig_environment_path) or \"ignore\"; it runs the project's PHP for that, so it is \"ignore\" in a folder that is not trusted, and when PHP, the console or a Craft install cannot be found or the console fails (the Language Servers tab says why)"
       },
       "twiggy.php_executable": {
         "default": "",
         "scope": "machine",
-        "description": "the PHP twiggy runs bin/console with (e.g. \"C:/tools/php/php.exe\"); empty = php on PATH"
+        "description": "the PHP twiggy runs the project's bin/console with (e.g. \"C:/tools/php/php.exe\", a space in the path is fine); empty = php on PATH. Needed only for twiggy's Symfony / Craft knowledge"
       },
       "twiggy.symfony_console_path": {
         "default": "",

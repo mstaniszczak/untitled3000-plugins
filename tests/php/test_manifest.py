@@ -44,7 +44,11 @@ def test_editor_accepts_the_plugin_folder() -> None:
 
 def test_every_hook_exists() -> None:
     refs = [h for s in _data()["contributes"]["lsp_servers"] for h in s.get("hooks", {}).values()]
-    assert sorted(refs) == ["hooks:intelephense_start", "hooks:twiggy_start"]
+    assert sorted(refs) == [
+        "hooks:intelephense_start",
+        "hooks:phpactor_start",
+        "hooks:twiggy_start",
+    ]
     for ref in refs:
         module, func = ref.split(":")
         assert callable(getattr(importlib.import_module(f"php.{module}"), func)), ref
