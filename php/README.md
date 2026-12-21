@@ -157,7 +157,6 @@ Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`).
 Outline, go to definition without a language server and Xdebug debugging are planned for
 later releases.
 
-Known colouring limit: Scintilla reads a PHP 8 attribute `#[Route('/')]` as a `#` comment.
 
 ## Tests
 
