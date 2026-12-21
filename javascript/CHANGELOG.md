@@ -1,0 +1,29 @@
+# Changelog — JavaScript and Node.js debugging (`javascript`)
+
+All notable changes to this plugin are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses
+[Semantic Versioning](https://semver.org/). Releases are tagged `javascript/vX.Y.Z`.
+
+## [Unreleased]
+
+### Added
+
+- The first version, based on untitled3000#10 by bstaniszczak, for editor 0.10.0 (plugin API
+  1.8.0): the debugger type `node` ("Node.js") with the launch configurations *Node.js: Current
+  File* and *Node.js: Attach to Process* and a starter `launch.json`: breakpoints with
+  conditions, hit counts (`N`, `>= N`, `== N`, `% N`) and logpoints, stepping, pause, scopes and
+  variables, evaluate (a hover never runs code that changes something), exception breakpoints,
+  *Run Without Debugging*. The adapter is a Python process of the pack (standard library only,
+  started with the editor's `${python}`).
+- The inspector is reached over loopback only: the address with its token comes from the Node the
+  adapter started, or from the loopback address in an attach configuration. The WebSocket
+  handshake and every frame are checked, sizes are limited.
+- Stop ends Node and the whole process tree. Child processes (`fork`, `spawn`) and workers are
+  not debugged; a forked child does not wait for a debugger.
+- A missing or too old Node (18 or newer is needed), a bad `address` or `port`, a busy inspector
+  port, a program that ends before the debugger connects: one message, the session ends at once.
+- Setting `javascript.debug.node_executable`.
+- With editor 0.10.1 (plugin API 1.9.0): go to definition without a language server, only where
+  the editor's own server found nothing: an import path, imported names (re-exports and
+  `exports.name =` followed), `namespace.member`, names declared in the open file. A name that
+  does not resolve gives no answer. Setting `javascript.builtin_definitions`.

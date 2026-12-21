@@ -408,6 +408,9 @@ def definitions(index: Index, path: str, text: str, offset: int) -> list[Locatio
     for bind in bindings:
         if bind.local == name:
             return follow(index, path, bind)
+    for bind in bindings:  # the original name of ``import { name as other }``
+        if bind.imported == name and re.match(r"\s+as\s", text[b : b + 6]):
+            return follow(index, path, bind)
     return declarations(path, text, name, skip=a)
 
 
