@@ -134,12 +134,14 @@ def _bundle_dirs(index: ProjectIndex, ns: str) -> list[str]:
     except OSError:
         return out
     for owner in owners:
+        index.budget.check()
         d = os.path.join(vendor, owner)
         try:
             packages = sorted(os.listdir(d))[:MAX_VENDOR_ENTRIES]
         except OSError:
             continue
         for pkg in packages:
+            index.budget.check()
             flat = re.sub(r"[^a-z]", "", pkg.lower()).removesuffix("bundle")
             if flat and (flat == want or flat.endswith(want) or want.endswith(flat)):
                 out.append(os.path.join(d, pkg))

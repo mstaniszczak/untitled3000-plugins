@@ -30,7 +30,7 @@ from typing import Any
 
 from untitled3000 import api
 
-from . import console, diagrams, index, lookup, scan
+from . import console, diagrams, index, lookup, scan, twig
 from .refs import completion_at, ref_at
 
 NAME = "symfony_map"
@@ -297,7 +297,10 @@ class SymfonyMap:
             if p.static_routes is not None:
                 return p.static_routes
             generation, paths = p.generation, p.paths
-            routes = await bounded(scan.read_routes, p.root, await self.psr4(p), paths)
+            try:
+                routes = await bounded(scan.read_routes, p.root, await self.psr4(p), paths)
+            except index.Cancelled:
+                return []  # out of time: nothing is stored, the next ask reads again
             if p.generation == generation:  # not a reading that began before a save
                 p.static_routes = routes
             return routes
@@ -327,7 +330,10 @@ class SymfonyMap:
         async with p.lock:
             if p.templates is None:
                 generation = p.generation
-                found = await bounded(scan.read_templates, p.root, p.paths)
+                try:
+                    found = await bounded(scan.read_templates, p.root, p.paths)
+                except index.Cancelled:
+                    return {}
                 if p.generation != generation:
                     return found
                 p.templates = found
@@ -399,12 +405,10 @@ class SymfonyMap:
     def _line(self, view: api.View, pos: int) -> tuple[str, int, int]:
         """``(text of the caret's line, the line's offset, the column)``."""
         region = view.line_region(view.line_of(pos))
-        text = view.substr(region).rstrip("\r\n")
-        col = pos - region.begin
-        if len(text) > 2 * LINE_WINDOW:  # a minified file: only the part around the caret
-            a = max(0, col - LINE_WINDOW)
-            return text[a : col + LINE_WINDOW], region.begin + a, col - a
-        return text, region.begin, col
+        begin = max(region.begin, pos - LINE_WINDOW)  # only the part around the caret is read
+        end = min(region.end, pos + LINE_WINDOW)
+        text = view.substr(api.Region(begin, end)).rstrip("\r\n")
+        return text, begin, pos - begin
 
     def definition(self, view: api.View, pos: int) -> Any:
         """Route names (``path('blog_show')``): nothing else knows them, so a normal provider."""
@@ -470,20 +474,35 @@ class SymfonyMap:
             return None
         region = api.Region(begin + ref.begin, begin + ref.end)
 
+        paths, root = p.paths, str(p.root)
+
         async def describe() -> api.Hover | None:
             if ref.kind == "template":
                 path = (await self.get_templates(p)).get(ref.name)
+                if path is None:  # @Bundle/x.twig, the paths of twig.yaml: as F12 finds them
+                    budget = index.Budget(time.monotonic() + LOOKUP_DEADLINE, threading.Event())
+                    files = index.index_for(root, paths, None, budget)
+                    try:
+                        found = await asyncio.to_thread(twig.template_files, files, ref.name)
+                    except index.Cancelled:
+                        return None
+                    finally:
+                        budget.cancel.set()
+                    path = found[0] if found else None
                 if path is None:
-                    return api.Hover(
-                        f"Template `{ref.name}` — **not found** in `templates/`", region
-                    )
+                    return api.Hover(f"Template `{ref.name}` — **not found**", region)
                 return api.Hover(f"Template `{ref.name}`\n\n`{p.shown(path)}`", region)
             for r in await self.quiet_routes(p):
                 if r.name == ref.name:
                     action = f" → `{r.controller}`" if r.controller else ""
                     return api.Hover(f"Route **{r.name}**\n\n`{r.verbs} {r.path}`{action}", region)
+            if p.routes is not None and not p.routes_stale and p.mode == "live":
+                return api.Hover(f"Route `{ref.name}` — **not found**", region)
+            # the source does not see bundles and imports with a prefix: no verdict
             return api.Hover(
-                f"Route `{ref.name}` — **not found** ({p.mode or 'static'} reading)", region
+                f"Route `{ref.name}` — not known to the source reading (routes of bundles and "
+                "imports with a prefix come from the console: *Symfony: Refresh*)",
+                region,
             )
 
         return describe()

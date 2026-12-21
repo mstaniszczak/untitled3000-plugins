@@ -84,8 +84,9 @@ def test_hovers(project: Path) -> None:
     php = FakeView(
         "<?php $this->redirectToRoute('nope'); $this->render('x/y.html.twig');", syntax="php"
     )
-    assert "**not found** (static reading)" in ctx.resolve(ctx.hovers[0](php, 31)).markdown
-    assert "**not found** in `templates/`" in ctx.resolve(ctx.hovers[0](php, 55)).markdown
+    # the source does not see every route (bundles, imports with a prefix): no "not found"
+    assert "not known to the source reading" in ctx.resolve(ctx.hovers[0](php, 31)).markdown
+    assert "**not found**" in ctx.resolve(ctx.hovers[0](php, 55)).markdown  # a template
     home = view_of(project, "templates/home.html.twig")
     hover = ctx.resolve(ctx.hovers[0](home, at(home.text(), "base")))
     assert hover.markdown == "Template `base.html.twig`\n\n`templates/base.html.twig`"
@@ -251,3 +252,23 @@ def test_saving_and_settings_refresh(project: Path) -> None:
     assert tree.refreshes == 3
     ctx.invoke("symfony_map.refresh")
     assert window.statuses[-1] == "Symfony: the project will be read again" and sf.projects
+
+
+def test_hover_on_a_bundle_template_finds_what_f12_finds(project: Path) -> None:
+    ctx, _window, _sf = start(project)
+    folder = project / "vendor/acme/shop-bundle/templates"
+    folder.mkdir(parents=True)
+    (folder / "menu.html.twig").write_text("menu\n", encoding="utf-8")
+    (project / "config/packages").mkdir(parents=True, exist_ok=True)
+    (project / "config/packages/twig.yaml").write_text(
+        "twig:\n    paths:\n        'lib/views': Lib\n", encoding="utf-8"
+    )
+    (project / "lib/views").mkdir(parents=True)
+    (project / "lib/views/x.html.twig").write_text("x\n", encoding="utf-8")
+    view = FakeView(
+        "{% include '@Shop/menu.html.twig' %}{% include '@Lib/x.html.twig' %}", syntax="twig"
+    )
+    shop = ctx.resolve(ctx.hovers[0](view, 15)).markdown
+    lib = ctx.resolve(ctx.hovers[0](view, 55)).markdown
+    assert "vendor/acme/shop-bundle/templates/menu.html.twig" in shop and "not found" not in shop
+    assert "lib/views/x.html.twig" in lib and "not found" not in lib

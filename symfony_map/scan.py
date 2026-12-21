@@ -25,6 +25,7 @@ from .index import Budget, inside
 
 SKIP_DIRS = frozenset({"vendor", "var", "node_modules", "public", ".git", "migrations"})
 MAX_COMPOSER_BYTES = 1_000_000
+MAX_YAML_LINES = 20_000
 MAX_FILE_BYTES = 1_000_000
 MAX_FILES = 5000
 TEMPLATE_DIR = "templates"
@@ -379,35 +380,81 @@ def routes_in(text: str, file: str = "") -> list[Route]:
     return out
 
 
+def _strip_comment(line: str) -> str:
+    """``line`` without a ``# comment`` (a ``#`` inside quotes, or not after a space, is text)."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value
+
+
+def _flow(value: str) -> dict[str, str]:
+    """``{_controller: App\\X::y, _locale: en}`` as a dict (one level; commas inside quotes
+    or brackets do not split)."""
+    out: dict[str, str] = {}
+    for part in php.split_top(value.strip()[1:].rstrip().removesuffix("}")):
+        key, colon, val = part.partition(":")
+        if colon:
+            out[_unquote(key)] = _unquote(val)
+    return out
+
+
 def yaml_routes(text: str) -> list[tuple[str, str, str, tuple[str, ...]]]:
-    """``(name, path, controller, methods)`` of the plain entries of a routes YAML file."""
+    """``(name, path, controller, methods)`` of the plain entries of a routes YAML file: the
+    controller as ``controller:``, ``defaults: {_controller: ...}`` (block or flow) or
+    ``defaults._controller``; entries that import a ``resource`` are not routes."""
     out: list[tuple[str, str, str, tuple[str, ...]]] = []
     name = ""
     entry: dict[str, str] = {}
+    section = ""  # the entry's key whose nested mapping is being read
 
     def flush() -> None:
         if name and entry.get("path") and "resource" not in entry:
-            controller = entry.get("controller") or entry.get("_controller", "")
+            controller = (
+                entry.get("controller")
+                or entry.get("defaults._controller")
+                or entry.get("_controller", "")
+            )
             methods = tuple(
-                m.strip(" '\"").upper() for m in entry.get("methods", "").strip("[]").split(",")
+                _unquote(m).upper()
+                for m in entry.get("methods", "").strip().strip("[]").replace("|", ",").split(",")
             )
             out.append((name, entry["path"], controller, tuple(m for m in methods if m)))
 
     child_indent = 0
-    for raw in text.splitlines():
-        line = raw.split(" #", 1)[0].rstrip()
-        if not line.strip() or line.lstrip().startswith("#"):
+    for raw in text.splitlines()[:MAX_YAML_LINES]:
+        line = _strip_comment(raw).rstrip()
+        if not line.strip():
             continue
         indent = len(line) - len(line.lstrip())
         key, _, value = line.strip().partition(":")
-        value = value.strip().strip("'\"")
+        key, value = _unquote(key), value.strip()
         if indent == 0:
             flush()
-            name, entry, child_indent = key.strip("'\""), {}, 0
+            name, entry, child_indent, section = key, {}, 0, ""
             continue
         child_indent = child_indent or indent
-        if indent == child_indent:  # the entry's own keys, not those of a nested mapping
-            entry.setdefault(key, value)
+        if indent == child_indent:  # the entry's own keys
+            section = key if not value else ""
+            if value.startswith("{") and key == "defaults":
+                for k, v in _flow(value).items():
+                    entry.setdefault(f"defaults.{k}", v)
+            entry.setdefault(key, _unquote(value) if not value.startswith("{") else value)
+        elif section == "defaults":  # a nested mapping: ``defaults:`` then ``_controller: X``
+            entry.setdefault(f"defaults.{key}", _unquote(value))
     flush()
     return [r for r in out if not r[0].startswith("when@")]
 

@@ -214,3 +214,29 @@ def test_normalize_path() -> None:
         == "/a/{id}/{b}/{c}/{d}/x"
     )
     assert scan.normalize_path("/open/{x") == "/open/{x"
+
+
+def test_yaml_routes_in_every_shape() -> None:
+    text = """# a comment
+block:
+    path: /block   # trailing comment
+    defaults:
+        _controller: 'App\\Controller\\A::block'
+    methods: [GET, 'POST']
+flow:
+    path: '/flow#anchor'
+    defaults: { _controller: 'App\\Controller\\A::flow', _locale: en }
+    methods: GET|HEAD
+plain:
+    path: /plain
+    controller: App\\Controller\\A::plain
+imported:
+    resource: ../src/Controller/
+    prefix: /x
+    type: attribute
+"""
+    assert scan.yaml_routes(text) == [
+        ("block", "/block", "App\\Controller\\A::block", ("GET", "POST")),
+        ("flow", "/flow#anchor", "App\\Controller\\A::flow", ("GET", "HEAD")),
+        ("plain", "/plain", "App\\Controller\\A::plain", ()),
+    ]
