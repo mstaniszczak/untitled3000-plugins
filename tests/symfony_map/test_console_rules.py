@@ -21,8 +21,9 @@ from .fakes_sf import FakeView, SfContext, SfWindow
 
 ANSWER = (
     "import sys, pathlib, json\n"
-    "pathlib.Path('ran.txt').write_text(pathlib.Path('ran.txt').read_text() + ' '.join(sys.argv[1:2]) + '\\n'"
-    " if pathlib.Path('ran.txt').exists() else ' '.join(sys.argv[1:2]) + '\\n')\n"
+    "log = pathlib.Path('ran.txt')\n"
+    "old = log.read_text() if log.exists() else ''\n"
+    "log.write_text(old + sys.argv[1] + '\\n')\n"
     "if sys.argv[1] == 'list':\n"
     "    print(json.dumps({'commands': [{'name': 'app:x', 'description': ''}]}))\n"
     "else:\n"
@@ -132,7 +133,7 @@ def test_one_console_per_project_at_a_time(project: Path) -> None:
         "lock.write_text('1')\ntime.sleep(0.4)\nlock.unlink()\n"
         'print(\'{"commands": [], "x": {}}\')\n'
     )
-    ctx, sf = start(project, script)
+    _ctx, sf = start(project, script)
     p = sf.project()
     assert p is not None
 
@@ -157,8 +158,11 @@ def test_cancel_kills_the_console(project: Path) -> None:
 
 
 def test_a_reading_that_began_before_a_save_is_not_stored(project: Path) -> None:
-    script = "import time, json\ntime.sleep(0.6)\nprint(json.dumps({'old': {'path': '/o', 'defaults': {}}}))\n"
-    ctx, sf = start(project, script)
+    script = (
+        "import time, json\ntime.sleep(0.6)\n"
+        "print(json.dumps({'old': {'path': '/o', 'defaults': {}}}))\n"
+    )
+    _ctx, sf = start(project, script)
     p = sf.project()
     assert p is not None
 
@@ -176,7 +180,7 @@ def test_a_reading_that_began_before_a_save_is_not_stored(project: Path) -> None
 def test_forget_and_project_read_no_file_on_the_gui_thread(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ctx, sf = start(project)
+    _ctx, sf = start(project)
     p = sf.project()
     assert p is not None
     main_thread = threading.current_thread()
