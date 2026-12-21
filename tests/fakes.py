@@ -152,6 +152,42 @@ class FakeView(api.View):
         self.set_selections(map_selections(selections, hunks) if minimal else [(0, 0)])
         return True
 
+    def apply_edits(
+        self,
+        edits: Iterable[tuple[int, int, str]],
+        *,
+        selections: Sequence[api.Region | tuple[int, int]] | None = None,
+    ) -> None:
+        """API 1.8: several edits in one group (checked first, applied from the end)."""
+        items = list(edits)
+        last = 0
+        for start, end, text in sorted(items, key=lambda e: (e[0], e[1])):
+            if not isinstance(text, str) or not all(type(x) is int for x in (start, end)):
+                raise TypeError("an edit is (int, int, str)")
+            if start < last or start > end or end > len(self._text):
+                raise ValueError("edits must be inside the text and must not overlap")
+            last = end
+        if selections is not None and not selections:
+            raise ValueError("selections must not be empty")
+        with self.edit():
+            # stable sort: insertions at one position end up in the order given
+            for start, end, text in sorted(
+                reversed(items), key=lambda e: (e[0], e[1]), reverse=True
+            ):
+                self._record("replace", start, end, text)
+                self._text = self._text[:start] + text + self._text[end:]
+        if selections is not None:
+            self.set_selections(selections)
+
+    def point_of(self, pos: int) -> api.ViewPoint | None:
+        """API 1.7: every position of the text is visible (a 10 x 20 px cell grid)."""
+        if not 0 <= pos <= len(self._text):
+            return None
+        line = self.line_of(pos)
+        return api.ViewPoint(
+            x=(pos - self.line_region(line).begin) * 10, y=line * 20, line_height=20
+        )
+
     def begin_undo_group(self) -> api.Disposable:
         return api.Disposable()
 
@@ -511,7 +547,7 @@ class FakeSettings(api.Settings):
         self.write_log: list[tuple[str, str, Any, str]] = []  # (op, key, value, scope)
         self.inspected: list[str] = []
 
-    def schema(self) -> list[FakeSettingInfo]:
+    def schema(self) -> list[Any]:  # FakeSettingInfo stands in for api.SettingInfo
         return list(self._schema)
 
     def get(self, key: str, default: Any = None, *, syntax: str | None = None) -> Any:
@@ -642,6 +678,29 @@ class _Pending:
     task: FakeTask
 
 
+class FakeLsp(api.Lsp):
+    """The language servers of a context on API 1.8: none is running."""
+
+    def servers(self, view: api.View) -> list[api.LspServerInfo]:
+        return []
+
+    def uri(self, view: api.View, server: str | None = None) -> str:
+        raise api.LspError("the file is not open in a language server")
+
+    def request(
+        self,
+        view: api.View,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        server: str | None = None,
+        position: int | None = None,
+        timeout: float | None = None,
+        text_document: bool = True,
+    ) -> api.Pending[api.LspResponse]:
+        raise api.LspError("no language server is running")
+
+
 class FakeContext(api.PluginContext):
     """A plugin context on API 1.1. ``run_async`` queues the work; :meth:`drain` runs it
     (``asyncio.run``) and calls the callbacks — like the editor's loop + GUI thread, with
@@ -675,6 +734,11 @@ class FakeContext(api.PluginContext):
         self.chain.contexts.append(self)
         self.pending: list[_Pending] = []
         self.errors: list[BaseException] = []
+
+    @property
+    def lsp(self) -> api.Lsp:
+        """API 1.8: no language server (``servers`` is empty, a request fails)."""
+        return FakeLsp()
 
     def is_trusted(self, path: Path | str | None = None) -> bool:
         self.trust_asked.append(path)
