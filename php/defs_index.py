@@ -13,7 +13,8 @@
 What is kept between lookups is small and bounded: at most :data:`MAX_CACHED_CHARS`
 characters of text (and of what was parsed from it) in all, files over
 :data:`MAX_FILE_BYTES` are not read, and everything of a project goes when it closes
-(:func:`forget`) or has not been asked about for :data:`IDLE_S` seconds.
+(:func:`forget`; the plugin does it when the editor no longer has the folder open) or when
+nothing was asked for :data:`IDLE_S` seconds (one reused timer).
 
 Pure Python on strings and paths, thread-safe; no editor import.
 """
@@ -53,7 +54,7 @@ PRUNE_REL = ("public/build/", "public/bundles/", "public/assets/")
 MAX_FILE_BYTES = 1_000_000  # larger files (bundles, dumps, generated classes) are not read
 MAX_CACHED_CHARS = 8_000_000  # text kept in all (and what was parsed from it, by its size)
 MAX_ROOTS = 2  # projects whose files are kept
-IDLE_S = 300.0  # a project nobody asked about for this long is forgotten
+IDLE_S = 60.0  # everything kept is dropped when nobody asked for this long
 
 
 class Cancelled(Exception):
@@ -130,7 +131,7 @@ class _Entry:
 @dataclass
 class _Root:
     listings: dict[tuple[int, tuple[str, ...]], list[str]] = field(default_factory=dict)
-    used_at: float = 0.0
+    weight: int = 0  # characters in ``listings`` (counted in the cache's total)
 
 
 class _Cache:
@@ -143,6 +144,7 @@ class _Cache:
         self.weight = 0
         self.roots: OrderedDict[str, _Root] = OrderedDict()
         self.timer: threading.Timer | None = None
+        self.last_used = 0.0
 
     def root(self, key: str) -> _Root:
         with self.lock:
@@ -153,22 +155,53 @@ class _Cache:
                     self._drop(oldest)
                 r = self.roots[key] = _Root()
             self.roots.move_to_end(key)
-            r.used_at = time.monotonic()
-            self._arm()
+            self.last_used = time.monotonic()
+            if self.timer is None:  # one timer, reused: it re-arms itself while in use
+                self._start_timer(IDLE_S)
             return r
 
-    def _arm(self) -> None:
-        if self.timer is not None:
-            self.timer.cancel()
-        t = threading.Timer(IDLE_S, self.clear)
+    def _start_timer(self, delay: float) -> None:
+        t = threading.Timer(delay, self._idle)
         t.daemon = True
         self.timer = t
         t.start()
 
+    def _idle(self) -> None:
+        with self.lock:
+            self.timer = None
+            left = self.last_used + IDLE_S - time.monotonic()
+            if left > 0:  # asked meanwhile: wait for the rest of the time
+                self._start_timer(left)
+                return
+            self.clear()
+
     def _drop(self, key: str) -> None:
-        self.roots.pop(key, None)
+        root = self.roots.pop(key, None)
+        if root is not None:
+            self.weight -= root.weight
         for k in [k for k in self.entries if k[0] == key]:
             self.weight -= self.entries.pop(k).weight
+
+    def add_listing(
+        self, key: str, state: _Root, slot: tuple[int, tuple[str, ...]], paths: list[str]
+    ) -> None:
+        with self.lock:
+            if self.roots.get(key) is not state:  # the project was forgotten meanwhile
+                return
+            if len(state.listings) > 16:
+                self.weight -= state.weight
+                state.listings.clear()
+                state.weight = 0
+            w = sum(map(len, paths))
+            state.listings[slot] = paths
+            state.weight += w
+            self.weight += w
+            self._evict()
+
+    def _evict(self) -> None:
+        while self.weight > MAX_CACHED_CHARS and len(self.entries) > 1:
+            _, dropped = self.entries.popitem(last=False)
+            self.weight -= dropped.weight
 
     def get(self, key: tuple[str, str, str], stamp: tuple[int, int]) -> _Entry | None:
         with self.lock:
@@ -180,14 +213,14 @@ class _Cache:
 
     def put(self, key: tuple[str, str, str], stamp: tuple[int, int], value: object, w: int) -> None:
         with self.lock:
+            if key[0] not in self.roots:  # a lookup of a project that was forgotten meanwhile
+                return
             old = self.entries.pop(key, None)
             if old is not None:
                 self.weight -= old.weight
             self.entries[key] = _Entry(stamp, value, w)
             self.weight += w
-            while self.weight > MAX_CACHED_CHARS and len(self.entries) > 1:
-                _, dropped = self.entries.popitem(last=False)
-                self.weight -= dropped.weight
+            self._evict()
 
     def forget(self, key: str | None) -> None:
         with self.lock:
@@ -233,12 +266,20 @@ class Index:
         self.budget = budget
         self.root = os.path.normpath(snap.root) if snap.root is not None else None
         self._key = path_key(self.root) if self.root is not None else ""
+        self._real_root = os.path.realpath(self.root) if self.root is not None else None
         self._overrides = {path_key(p): t for p, t in snap.overrides.items()}
         self._root_state = _cache.root(self._key) if self.root is not None else _Root()
         #: the open tab's file and text (set by the lookup): searched before the project
         self.active: tuple[str, str] | None = None
         #: answers worth keeping for this one lookup only (classes found or not, the class map)
         self.local: dict[str, object] = {}
+
+    def contains(self, path: str) -> bool:
+        """Is ``path`` in the project folder, also after links and junctions are followed?
+        (A Composer *path repository* symlinked into ``vendor/`` from elsewhere is outside.)"""
+        if not inside(self.root, path):
+            return False
+        return inside(self._real_root, os.path.realpath(path))
 
     def is_override(self, path: str) -> bool:
         return path_key(path) in self._overrides
@@ -265,10 +306,7 @@ class Index:
                 continue
             out.append(os.path.join(root, *rel.split("/")))
         out.sort()
-        with _cache.lock:
-            if len(state.listings) > 16:
-                state.listings.clear()
-            state.listings[slot] = out
+        _cache.add_listing(self._key, state, slot, out)
         return out
 
     # -- reading ----------------------------------------------------------------------------
@@ -280,7 +318,7 @@ class Index:
         override = self._overrides.get(path_key(p))
         if override is not None:
             return override if len(override) <= MAX_FILE_BYTES else None
-        if not inside(self.root, p):
+        if not self.contains(p):
             return None
         try:
             fst = os.stat(p)

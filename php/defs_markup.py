@@ -21,7 +21,7 @@ import os
 import re
 from collections.abc import Callable
 
-from .defs_index import Index, Location, blank, inside, location, same_path, token_at
+from .defs_index import Index, Location, blank, location, same_path, token_at
 
 STYLE_EXTS = (".css", ".scss", ".sass", ".less")
 SCRIPT_EXTS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue")
@@ -125,7 +125,7 @@ def _file_reference(index: Index, path: str, value: str) -> list[Location]:
         p = os.path.normpath(
             os.path.join(base, clean.lstrip("/") if clean.startswith("/") else clean)
         )
-        if inside(index.root, p) and os.path.isfile(p):
+        if index.contains(p) and os.path.isfile(p):
             return [Location(p, 0, 0, value)]
     return []
 

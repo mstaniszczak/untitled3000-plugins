@@ -30,6 +30,7 @@ PROVIDER_TIMEOUT = 6.0
 LOOKUP_DEADLINE = 4.5
 MAX_TAB_CHARS = defs_index.MAX_FILE_BYTES  # an unsaved tab larger than this is not searched
 MAX_TABS = 40
+MAX_TABS_TOTAL = 2_000_000  # characters of unsaved tabs taken in all (the open tab first)
 
 
 def supports_1_9(ctx: Any) -> bool:
@@ -73,7 +74,7 @@ class Definitions:
 
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
-        self.roots: set[str] = set()  # projects a lookup read (to forget them when they close)
+        self.roots: set[str] = set()  # projects a lookup read (forgotten when no window has them)
 
     def enabled(self) -> bool:
         return bool(self.ctx.settings.get_own("builtin_definitions", True))
@@ -81,18 +82,22 @@ class Definitions:
     def snapshot(self, view: api.View, root: Path | None) -> defs.Snapshot:
         """The project as it is now: the editor's file list and the unsaved tabs. GUI thread
         only."""
+        self.forget_closed()
         files = self.ctx.project_files(root) if root is not None else None
         overrides: dict[str, str] = {}
         window = view.window
         views = window.views() if window is not None else []
+        total = view.length()  # the tab being searched counts first
         for other in views:
             if len(overrides) >= MAX_TABS:
                 break
             path = other.path
             if other.id == view.id or path is None or not other.is_dirty:
                 continue
-            if other.length() <= MAX_TAB_CHARS:
+            size = other.length()
+            if size <= MAX_TAB_CHARS and total + size <= MAX_TABS_TOTAL:
                 overrides[str(path)] = other.text()
+                total += size
         if files is None:
             return defs.Snapshot(None, (), 0, overrides)
         self.roots.add(str(files.root))
@@ -123,8 +128,10 @@ class Definitions:
             if loc.path
         ]
 
-    def on_file_closed(self, _event: Any) -> None:
-        """Forget what is kept of a project once no window has it open any more."""
+    def forget_closed(self) -> None:
+        """Forget what is kept of a project no window has open any more (GUI thread; the
+        editor says so by ``project_files`` returning None). Asked at every lookup: there is
+        no event for a closed project."""
         for root in list(self.roots):
             if self.ctx.project_files(Path(root)) is None:
                 self.roots.discard(root)
@@ -144,5 +151,4 @@ def register(ctx: api.PluginContext) -> None:
     c.definition_provider(
         provider.provide, syntaxes=list(defs.SYNTAXES), timeout=PROVIDER_TIMEOUT, fallback=True
     )
-    ctx.events.on("file_closed", provider.on_file_closed)
     ctx.on_dispose(defs.forget)

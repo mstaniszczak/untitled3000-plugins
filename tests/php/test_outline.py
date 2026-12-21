@@ -315,13 +315,26 @@ def test_speed_5000_lines() -> None:
         "        return $this->render('x.html.twig', $data);\n"
         "    }}\n\n"
     )
-    text = "<?php\nclass Big {\n" + "".join(method.format(n=i) for i in range(720)) + "}\n"
-    assert text.count("\n") > 5000
-    t0 = time.perf_counter()
-    (cls,) = outline(text)
-    elapsed = time.perf_counter() - t0
+
+    def build(count: int) -> str:
+        return "<?php\nclass Big {\n" + "".join(method.format(n=i) for i in range(count)) + "}\n"
+
+    def best(text: str) -> float:
+        times = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            outline(text)
+            times.append(time.perf_counter() - t0)
+        return min(times)
+
+    small, large = build(180), build(720)
+    assert large.count("\n") > 5000
+    (cls,) = outline(large)
     assert len(cls.children) == 720
-    assert elapsed < 0.1, elapsed
+    # linear: four times the text takes about four times as long (generous bound, no clock limit
+    # near the real time); and 5000 lines are far below a second even on a slow machine
+    assert best(large) < best(small) * 12 + 0.02
+    assert best(large) < 1.0
 
 
 HOSTILE = {

@@ -268,7 +268,11 @@ Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`).
 
 ## Not there yet
 
-Go to definition without a server does not know Symfony's routes, templates or translation keys (the Symfony Map plugin does), and not CSS / JavaScript files as a starting point (those packs come later).
+Go to definition without a server only reads files inside the project folder, after links
+and junctions are resolved: a Composer *path repository* that `vendor/` links to a folder
+elsewhere gives no answer (the language server does). It keeps at most about 8 million
+characters of file text, frees them after 60 idle seconds and when the editor no longer has the
+folder open, and stops at a deadline. It does not know Symfony's routes, templates or translation keys (the Symfony Map plugin does), and not CSS / JavaScript files as a starting point (those packs come later).
 
 
 ## Tests

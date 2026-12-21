@@ -15,7 +15,7 @@ import json
 import os
 import re
 
-from .defs_index import Index, inside
+from .defs_index import Index
 
 MAX_LISTED = 4000  # directory entries looked at by one listing of a package
 MAX_DEPTH = 6
@@ -92,7 +92,7 @@ def psr4_map(index: Index) -> list[tuple[str, list[str]]]:
 def _read_big(index: Index, path: str) -> str | None:
     """A Composer map (kept nowhere: it can be megabytes); the project's rules apply."""
     index.budget.check()
-    if not inside(index.root, path):
+    if not index.contains(path):
         return None
     try:
         if os.stat(path).st_size > MAX_MAP_BYTES:
@@ -148,10 +148,10 @@ def class_file(index: Index, fqcn: str) -> str | None:
     """The file declaring the class ``fqcn``: PSR-4, then the class map; None if unknown."""
     for p in _candidates(index, fqcn):
         index.budget.check()
-        if inside(index.root, p) and os.path.isfile(p):
+        if index.contains(p) and os.path.isfile(p):
             return p
     hit = _classmap_entry(index, fqcn.strip("\\"))
-    if hit is not None and inside(index.root, hit) and os.path.isfile(hit):
+    if hit is not None and index.contains(hit) and os.path.isfile(hit):
         return hit
     return None
 
@@ -169,7 +169,7 @@ def listed_class_file(index: Index, fqcn: str) -> str | None:
             while stack:
                 index.budget.check()
                 folder, depth = stack.pop()
-                if not inside(index.root, folder):
+                if not index.contains(folder):
                     continue
                 try:
                     with os.scandir(folder) as it:
@@ -197,4 +197,4 @@ def function_files(index: Index) -> list[str]:
     if text is None:
         return []
     out = [_under(root, b, rest) for b, rest in _FILES_LINE.findall(text)]
-    return [p for p in out if inside(root, p)][:MAX_AUTOLOAD_FILES]
+    return [p for p in out if index.contains(p)][:MAX_AUTOLOAD_FILES]

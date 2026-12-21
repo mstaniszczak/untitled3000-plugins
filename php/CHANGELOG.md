@@ -45,5 +45,7 @@ All notable changes to this plugin are documented here. The format follows
     server found nothing: classes (also in `vendor/`, found through Composer), members,
     functions, constants, variables, and in markup CSS classes / ids, JavaScript handlers and
     `href` / `src` files. Reads the editor's file list and unsaved tabs, never runs PHP, never
-    reads outside the project; keeps at most about 8 million characters, stops at a deadline.
+    reads outside the project (a Composer path repository linked in from elsewhere is
+    outside: no answer); keeps at most about 8 million characters, frees them after 60 idle
+    seconds and when the editor no longer has the folder open; stops at a deadline.
     Setting `php.builtin_definitions` (default on).

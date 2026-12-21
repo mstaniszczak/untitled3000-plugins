@@ -112,6 +112,9 @@ class FakeView:
     def text(self) -> str:
         return self._text
 
+    def length(self) -> int:
+        return len(self._text)
+
 
 def _provider(enabled: bool = True) -> features.Definitions:
     ctx = SimpleNamespace(
@@ -134,3 +137,48 @@ def test_the_definition_provider_answers_with_a_coroutine_and_respects_the_setti
     assert asyncio.iscoroutine(answer)
     (loc,) = asyncio.run(answer)
     assert (loc.line, loc.path) == (1, Path("loose") / "a.php")
+
+
+class FakeTab:
+    def __init__(self, ident: int, path: str | None, size: int, dirty: bool = True) -> None:
+        self.id, self.is_dirty = ident, dirty
+        self.path = Path(path) if path else None
+        self._size = size
+
+    def length(self) -> int:
+        return self._size
+
+    def text(self) -> str:
+        return "x" * self._size
+
+
+def test_unsaved_tabs_are_taken_up_to_a_total_and_the_open_one_counts_first() -> None:
+    open_tab = FakeTab(1, "open.php", 900_000)
+    tabs = [
+        open_tab,
+        FakeTab(2, "a.php", 600_000),
+        FakeTab(3, "b.php", 600_000),  # 900k + 600k + 600k > 2M: left out
+        FakeTab(4, "c.php", 300_000),
+        FakeTab(5, "saved.php", 10, dirty=False),
+        FakeTab(6, None, 10),
+    ]
+    open_tab.window = SimpleNamespace(views=lambda: tabs)  # type: ignore[attr-defined]
+    provider = _provider()
+    snap = provider.snapshot(open_tab, None)  # type: ignore[arg-type]
+    assert sorted(Path(p).name for p in snap.overrides) == ["a.php", "c.php"]
+    assert sum(len(t) for t in snap.overrides.values()) + 900_000 <= features.MAX_TABS_TOTAL
+
+
+def test_a_project_the_editor_no_longer_has_is_forgotten_at_the_next_lookup() -> None:
+    from php import defs_index
+
+    ctx = SimpleNamespace(
+        settings=SimpleNamespace(get_own=lambda key, default=None: True),
+        project_files=lambda root=None: None,  # no window has any project
+    )
+    provider = features.Definitions(ctx)
+    defs_index.Index(defs_index.Snapshot("C:/proj", ("a.php",), 1)).read("C:/proj/a.php")
+    assert defs_index.kept_roots()
+    provider.roots.add("C:/proj")
+    provider.forget_closed()
+    assert defs_index.kept_roots() == [] and not provider.roots

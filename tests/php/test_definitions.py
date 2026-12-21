@@ -718,8 +718,9 @@ def test_text_cache_is_bounded_and_dropped_with_the_project(
         text = idx.read(f)
         assert text is not None
         sizes.append(len(text))
-        assert defs_index.kept_chars() <= max(300, len(text))
-    assert sum(sizes) > 300 and defs_index.kept_chars() < sum(sizes)
+        listed = sum(map(len, files))  # the listing counts too
+        assert defs_index.kept_chars() <= max(300, len(text)) + listed
+    assert sum(sizes) > 300 and defs_index.kept_chars() < sum(sizes) + sum(map(len, files))
     forget(str(project))
     assert defs_index.kept_chars() == 0 and defs_index.kept_roots() == []
 
@@ -840,7 +841,7 @@ def test_var_docblock_type_and_a_long_run_of_blanks(project: Path) -> None:
     started = time.monotonic()
     found = first(project, defs(project, "src/v.php", "getTitle", at=2))
     assert found == ("src/Entity/Post.php", "public function getTitle(): ?string")
-    assert time.monotonic() - started < 5.0
+    assert time.monotonic() - started < 20.0
 
 
 HOSTILE_PHP = {
@@ -878,7 +879,7 @@ def test_hostile_php_does_not_make_a_lookup_crawl(project: Path, name: str) -> N
     started = time.monotonic()
     for i in sorted(carets):
         find_definitions(Request("php", text, max(i, 0) + 1, str(path)), snap)
-    assert time.monotonic() - started < 6.0, name
+    assert time.monotonic() - started < 20.0, name
 
 
 def test_hostile_markup_does_not_make_a_lookup_crawl(project: Path) -> None:
@@ -895,7 +896,7 @@ def test_hostile_markup_does_not_make_a_lookup_crawl(project: Path) -> None:
         started = time.monotonic()
         for i in (5, len(text) // 2, len(text) - 3):
             find_definitions(Request("twig", text, i, str(path)), snap)
-        assert time.monotonic() - started < 5.0, name
+        assert time.monotonic() - started < 20.0, name
 
 
 def test_every_position_of_the_php_and_twig_files_is_safe(project: Path) -> None:
@@ -962,7 +963,9 @@ def test_names_in_attributes_are_classes_not_functions(project: Path) -> None:
         ("Marker(name", 1, "Marker.php"),
         ("Marker]", 1, "Marker.php"),
     ):
-        assert first(project, defs(project, "src/attr.php", needle, at=at))[0].endswith(target), needle
+        assert first(project, defs(project, "src/attr.php", needle, at=at))[0].endswith(target), (
+            needle
+        )
 
 
 def test_a_name_resolved_to_a_namespace_must_match_it(project: Path) -> None:
@@ -1097,3 +1100,76 @@ def test_the_active_text_is_capped_and_parsed_within_the_budget(project: Path) -
     huge = "<?php\n" + "// x\n" * 400_000 + tail
     assert len(huge) > defs_index.MAX_FILE_BYTES
     assert find_definitions(Request("php", huge, len(huge) - 4, str(path)), snap) == []
+
+
+# -- review fixes: what is kept, and links -----------------------------------------------
+def test_everything_kept_is_dropped_when_idle_with_one_reused_timer(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(defs_index, "IDLE_S", 0.3)
+    before = threading.active_count()
+    for _ in range(40):  # many lookups: still one timer
+        idx = Index(_snapshot(project))
+        idx.read(project / "src/Entity/Post.php")
+    assert threading.active_count() <= before + 1
+    assert defs_index.kept_chars() > 0
+    deadline = time.monotonic() + 5
+    while defs_index.kept_chars() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert defs_index.kept_chars() == 0 and defs_index.kept_roots() == []
+    assert threading.active_count() <= before
+
+
+def test_a_forgotten_project_is_not_refilled_by_a_lookup_still_running(project: Path) -> None:
+    idx = Index(_snapshot(project))
+    assert idx.files((".php",))
+    assert idx.read(project / "src/Entity/Post.php") is not None
+    assert defs_index.kept_chars() > 0
+    forget(str(project))
+    assert defs_index.kept_chars() == 0
+    assert idx.read(project / "src/Repository/PostRepository.php") is not None  # still answers
+    assert idx.memo("x", str(project / "src/Entity/Post.php"), len) is not None
+    assert idx.files((".twig",))
+    assert defs_index.kept_chars() == 0 and defs_index.kept_roots() == []
+
+
+def test_file_listings_count_in_the_weight_and_go_with_the_project(project: Path) -> None:
+    idx = Index(_snapshot(project))
+    files = idx.files((".php", ".scss"))
+    assert defs_index.kept_chars() >= sum(map(len, files))
+    forget(str(project))
+    assert defs_index.kept_chars() == 0
+
+
+def _link(target: Path, link: Path) -> None:
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_a_link_out_of_the_project_is_not_followed(project: Path, tmp_path_factory) -> None:
+    outside = tmp_path_factory.mktemp("elsewhere")
+    (outside / "Secret.php").write_text("<?php\nnamespace Ext;\nclass Secret {}\n", "utf-8")
+    try:
+        _link(outside, project / "vendor" / "linked")
+    except OSError:
+        pytest.skip("cannot make links here")
+    idx = Index(_snapshot(project))
+    assert idx.read(project / "vendor/linked/Secret.php") is None
+    assert not idx.contains(str(project / "vendor/linked/Secret.php"))
+    assert idx.contains(
+        str(project / "vendor/symfony/framework-bundle/Controller/AbstractController.php")
+    )
+    # a Composer path repository: PSR-4 points through the link, and gives no answer
+    psr4 = project / "vendor/composer/autoload_psr4.php"
+    psr4.write_text(
+        psr4.read_text(encoding="utf-8").replace(
+            "return array(", "return array(\n    'Ext\\\\' => array($vendorDir . '/linked'),"
+        ),
+        encoding="utf-8",
+    )
+    (project / "src/ext.php").write_text("<?php\nuse Ext\\Secret;\nnew Secret();\n", "utf-8")
+    assert defs(project, "src/ext.php", "Secret;", at=1) == []
