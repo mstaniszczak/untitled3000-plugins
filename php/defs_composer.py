@@ -108,9 +108,11 @@ def _classmap_entry(index: Index, fqcn: str) -> str | None:
     root = index.root
     if root is None:
         return None
-    path = os.path.join(root, "vendor", "composer", "autoload_classmap.php")
-    text = _read_big(index, path)
-    if not text:
+    if "classmap" not in index.local:  # once per lookup
+        path = os.path.join(root, "vendor", "composer", "autoload_classmap.php")
+        index.local["classmap"] = _read_big(index, path)
+    text = index.local["classmap"]
+    if not isinstance(text, str) or not text:
         return None
     key = fqcn.replace("\\", "\\\\")
     line = re.compile(

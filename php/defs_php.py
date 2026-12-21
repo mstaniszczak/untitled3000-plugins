@@ -80,6 +80,9 @@ class FileContext:
         """The fully qualified name of a class name written in this file."""
         if name.startswith("\\"):
             return name[1:]
+        if name[:10].lower() == "namespace\\":  # relative to the current namespace
+            rest = name[10:]
+            return f"{self.namespace}\\{rest}" if self.namespace else rest
         head, _, rest = name.partition("\\")
         full = self.uses.get(head.lower())
         if full is not None:
@@ -88,17 +91,35 @@ class FileContext:
 
 
 _NAMESPACE = re.compile(r"^[ \t]*namespace[ \t]+([\w\\]{1,300})[ \t]*[;{]", re.M)
-_USE = re.compile(r"^use[ \t]+(function[ \t]+|const[ \t]+)?([^;(]{1,400});", re.M)
+_USE_START = re.compile(r"^[ \t]*use[ \t]+(function[ \t]+|const[ \t]+)?", re.M)
+MAX_USES = 400  # import statements read from one file
+MAX_USE_CHARS = 8000  # characters of one import statement (a long group)
 
 
-def file_context(path: str, text: str) -> FileContext:
+def _class_ranges(nodes: list[Node] | None) -> list[tuple[int, int]]:
+    """Where classes, interfaces, traits and enums are: a ``use`` there names traits."""
+    return sorted((n.start, n.end) for n in _classes(nodes)) if nodes else []
+
+
+def file_context(path: str, text: str, nodes: list[Node] | None = None) -> FileContext:
+    """The namespace and imports of a file; ``nodes``: its outline, to tell a trait ``use``
+    inside a class from an import."""
     ctx = FileContext(path, text)
     m = _NAMESPACE.search(text)
     if m is not None:
         ctx.namespace = m.group(1).strip("\\")
-    for m in _USE.finditer(text):
+    ranges = _class_ranges(nodes)
+    for count, m in enumerate(_USE_START.finditer(text)):
+        if count >= MAX_USES:
+            break
+        a = m.end()
+        if any(lo <= m.start() <= hi for lo, hi in ranges):
+            continue
+        end = text.find(";", a, a + MAX_USE_CHARS)
+        if end < 0 or "(" in text[a:end]:
+            continue
         kind = (m.group(1) or "").strip()
-        body = " ".join(m.group(2).split())
+        body = " ".join(text[a:end].split())
         entries: list[str] = []
         if "{" in body:
             prefix, _, group = body.partition("{")
@@ -138,7 +159,7 @@ def _walk(nodes: list[Node], namespace: str = "") -> Iterator[tuple[Node, str]]:
 
 
 def _outline_of(index: Index, path: str) -> list[Node]:
-    return index.memo("php-outline", path, outline) or []
+    return index.memo("php-outline", path, lambda t: outline(t, index.budget.check)) or []
 
 
 def _classes(nodes: list[Node]) -> Iterator[Node]:
@@ -163,21 +184,36 @@ class ClassInfo:
         return self.name_at >= 0
 
 
+MAX_SCAN_FILES = 400  # files read, outside those named like the class, to find its declaration
+
+
+def _namespace_of(text: str) -> str:
+    nm = _NAMESPACE.search(text)
+    return nm.group(1).strip("\\").lower() if nm else ""
+
+
 def find_class(index: Index, fqcn: str) -> tuple[str, str, int] | None:
-    """``(path, text, offset of the declaration's name)`` of a class."""
+    """``(path, text, offset of the declaration's name)`` of a class; None when there is
+    none **in that namespace** (a class of the same short name elsewhere is another class)."""
     fqcn = fqcn.strip("\\")
+    cache = index.local.setdefault("classes", {})
+    assert isinstance(cache, dict)
+    key = fqcn.lower()
+    if key not in cache:
+        cache[key] = _find_class(index, fqcn)
+    return cache[key]
+
+
+def _find_class(index: Index, fqcn: str) -> tuple[str, str, int] | None:
     short = fqcn.rsplit("\\", 1)[-1]
     if not short or short.lower() in _SCALARS:
         return None
     pattern = _decl_pattern(short)
+    ns = (fqcn.rsplit("\\", 1)[0] if "\\" in fqcn else "").lower()
     if index.active is not None and index.active[0]:  # the open file declares it
         a_path, a_text = index.active
         m = pattern.search(a_text)
-        nm = _NAMESPACE.search(a_text)
-        same_ns = (nm.group(1).strip("\\") if nm else "") == (
-            fqcn.rsplit("\\", 1)[0] if "\\" in fqcn else ""
-        )
-        if m is not None and same_ns:
+        if m is not None and _namespace_of(a_text) == ns:
             return a_path, a_text, m.start(1)
     path = defs_composer.class_file(index, fqcn)
     if path is not None:
@@ -185,25 +221,19 @@ def find_class(index: Index, fqcn: str) -> tuple[str, str, int] | None:
         m = pattern.search(text) if text is not None else None
         if text is not None and m is not None:
             return path, text, m.start(1)
-    # not autoloadable (a project without Composer, a moved file): search the project
-    ns = fqcn.rsplit("\\", 1)[0] if "\\" in fqcn else ""
-    fallback: tuple[str, str, int] | None = None
-    for f in index.files((".php",)):
-        if short.lower() not in os.path.basename(f).lower() and fallback is not None:
-            continue
+    # not autoloadable (a project without Composer, a moved file): files named like the
+    # class first, then a bounded number of the others
+    files = index.files((".php",))
+    wanted = short.lower() + ".php"
+    named = [f for f in files if os.path.basename(f).lower() == wanted]
+    others = [f for f in files if os.path.basename(f).lower() != wanted][:MAX_SCAN_FILES]
+    for f in named + others:
         text = index.read(f)
-        if text is None or short not in text:
+        if text is None or short.lower() not in text.lower():
             continue
         m = pattern.search(text)
-        if m is None:
-            continue
-        nm = _NAMESPACE.search(text)
-        if (nm.group(1).strip("\\") if nm else "") == ns:
+        if m is not None and _namespace_of(text) == ns:
             return f, text, m.start(1)
-        if fallback is None:
-            fallback = (f, text, m.start(1))
-    if fallback is not None:
-        return fallback
     listed = defs_composer.listed_class_file(index, fqcn)
     if listed is not None:
         text = index.read(listed)
@@ -218,8 +248,9 @@ def class_info(index: Index, fqcn: str) -> ClassInfo | None:
     if found is None:
         return None
     path, text, at = found
-    ctx = file_context(path, text)
-    node = next((c for c in _classes(_outline_of(index, path)) if c.name_start == at), None)
+    nodes = _outline_of(index, path)
+    ctx = file_context(path, text, nodes)
+    node = next((c for c in _classes(nodes) if c.name_start == at), None)
     return ClassInfo(fqcn, ctx, node, at)
 
 
@@ -475,7 +506,10 @@ def _occurrences(scope: str, var: str) -> Iterator[int]:
         i = scope.find(needle, end)
 
 
-_PARAM_BEFORE = re.compile(r"([?\w\\|]{1,100})\s{1,40}(?:&\s{0,10})?(?:\.\.\.\s{0,10})?\Z")
+_PARAM_BEFORE = re.compile(
+    r"(\([\w\\&|?]{1,100}\)(?:\|[?\w\\|]{1,60})?|[?\w\\|]{1,100})"
+    r"\s{1,40}(?:&\s{0,10})?(?:\.\.\.\s{0,10})?\Z"
+)
 _VAR_BEFORE = re.compile(r"@var[ \t]{1,20}([?\w\\|<>,]{1,100})[ \t]{1,20}\Z")
 _CATCH_BEFORE = re.compile(r"catch\s{0,10}\(\s{0,10}([\w\\|]{1,100})\s{1,20}\Z")
 _PARAM_AFTER = re.compile(r"\s{0,20}[,)=]")
@@ -655,8 +689,8 @@ def _code_definitions(index: Index, path: str, text: str, offset: int) -> list[L
     word = word.rstrip("\\")
     if not word or word == "$":
         return []
-    ctx = file_context(path, text)
     nodes = _outline_of_text(index, path, text)
+    ctx = file_context(path, text, nodes)
     current = _current_class(ctx, nodes, offset)
     scope_range = _enclosing_function(nodes, text, offset)
     scope = text[scope_range[0] : scope_range[1]] if scope_range else text
@@ -712,22 +746,25 @@ def _code_definitions(index: Index, path: str, text: str, offset: int) -> list[L
         return []
     prev_word = re.search(r"(\w{1,100})\s{0,50}\Z", before[-160:])
     prev = prev_word.group(1).lower() if prev_word else ""
-    if prev == "function" or (prev == "const" and not after.startswith(("\\", ";", ","))):
+    imported = re.search(r"\buse\s{1,20}(?:function|const)\s{0,20}\Z", before[-60:]) is not None
+    if not imported and (
+        prev == "function" or (prev == "const" and not after.startswith(("\\", ";", ",")))
+    ):
         return []  # the name being declared
     if after.startswith(":") and not after.startswith("::") and before.endswith(("(", ",")):
         return []  # a named argument
-    if is_call and prev != "new":
+    if is_call and prev != "new" and not _attribute_name_at(text, a):
         return _function_definitions(index, ctx, word)
     # an import (``use`` at the start of a line) or any other class name
     line_text, bol = _line(text, offset)
-    imp = re.match(r"use[ \t]+(function[ \t]+|const[ \t]+)?", line_text)
-    if imp is not None and "(" not in line_text:
+    imp = re.match(r"[ \t]*use[ \t]+(function[ \t]+|const[ \t]+)?", line_text)
+    if imp is not None and "(" not in line_text and not _in_class(nodes, offset):
         group = re.match(r"use\s+(?:function\s+|const\s+)?([\w\\]+\\)\{", _statement(text, bol))
         alias = ctx.uses.get(low) if re.search(r"\bas\Z", before[-20:]) else None
         fqcn = alias or ((group.group(1) if group else "") + word).strip("\\")
         kind = (imp.group(1) or "").strip()
         if kind == "function":
-            return _function_definitions(index, ctx, fqcn)
+            return _function_definitions(index, ctx, fqcn, absolute=True)
         if kind == "const":
             return _constant_definitions(index, fqcn.rsplit("\\", 1)[-1])
     else:
@@ -742,9 +779,44 @@ def _code_definitions(index: Index, path: str, text: str, offset: int) -> list[L
     return []
 
 
+def _in_class(nodes: list[Node], offset: int) -> bool:
+    return any(c.start <= offset <= c.end for c in _classes(nodes))
+
+
+def _attribute_name_at(text: str, a: int) -> bool:
+    """Is the name starting at ``a`` the name of an attribute: right after ``#[`` or after a
+    comma of the same ``#[ … ]`` group, not inside the arguments of one?"""
+    h = text.rfind("#[", max(0, a - 2000), a)
+    if h < 0:
+        return False
+    brackets, parens, last, i = 1, 0, "[", h + 2
+    while i < a:
+        ch = text[i]
+        if ch in "'\"":  # a string argument
+            j = i + 1
+            while j < a and text[j] != ch:
+                j += 2 if text[j] == "\\" else 1
+            i, last = j + 1, ch
+            continue
+        if ch == "(":
+            parens += 1
+        elif ch == ")":
+            parens -= 1
+        elif ch == "[":
+            brackets += 1
+        elif ch == "]":
+            brackets -= 1
+            if brackets == 0:
+                return False  # the group was closed before the name
+        if not ch.isspace():
+            last = ch
+        i += 1
+    return brackets == 1 and parens == 0 and last in "[,"
+
+
 def _outline_of_text(index: Index, path: str, text: str) -> list[Node]:
     """The outline of the open file (its text, not the disk's)."""
-    return outline(text)
+    return outline(text, index.budget.check)
 
 
 def _statement(text: str, bol: int) -> str:
@@ -809,35 +881,51 @@ def _guess_members(index: Index, name: str, is_call: bool) -> list[Location]:
     return out
 
 
-def _function_definitions(index: Index, ctx: FileContext, word: str) -> list[Location]:
+def _function_definitions(
+    index: Index, ctx: FileContext, word: str, *, absolute: bool = False
+) -> list[Location]:
+    """The declarations of the function a call names: an imported one (``use function``),
+    else the one of the current namespace, else the global one; Composer's helper files too."""
     name = word.rsplit("\\", 1)[-1]
+    if absolute or word.startswith("\\"):
+        wanted = [word.strip("\\")]
+    elif "\\" in word:
+        wanted = [ctx.resolve(word)]
+    else:
+        imported = ctx.functions.get(word.lower())
+        if imported:
+            wanted = [imported]
+        else:
+            wanted = ([f"{ctx.namespace}\\{word}"] if ctx.namespace else []) + [word]
+    wanted = [w.lower() for w in wanted]
 
-    def declared(path: str, text: str) -> list[Location]:
-        return [
-            location(path, text, n.name_start, name)
-            for n, _ in _walk(
-                _outline_of_text(index, path, text)
-                if path == ctx.path
-                else _outline_of(index, path)
-            )
-            if n.kind == "function" and n.name.lower() == name.lower()
-        ]
+    found: dict[int, list[Location]] = {}
 
-    own = declared(ctx.path, ctx.text)
-    if own:
-        return own
-    out: list[Location] = []
-    candidates = _project_php(index) + defs_composer.function_files(index)
-    for f in candidates:
+    def collect(path: str, text: str, nodes: list[Node]) -> None:
+        for n, ns in _walk(nodes):
+            if n.kind != "function" or n.name.lower() != name.lower():
+                continue
+            fq = f"{ns}\\{n.name}".lower() if ns else n.name.lower()
+            if fq in wanted:
+                found.setdefault(wanted.index(fq), []).append(
+                    location(path, text, n.name_start, name)
+                )
+
+    collect(ctx.path, ctx.text, _outline_of_text(index, ctx.path, ctx.text))
+    if 0 in found:
+        return found[0]
+    seen = 0
+    for f in _project_php(index) + defs_composer.function_files(index):
         if f == ctx.path:
             continue
         text = index.read(f)
         if text is None or name.lower() not in text.lower():
             continue
-        out += declared(f, text)
-        if len(out) >= MAX_GUESSES:
+        collect(f, text, _outline_of(index, f))
+        seen += sum(len(v) for v in found.values())
+        if seen >= MAX_GUESSES:
             break
-    return out
+    return found[min(found)] if found else []
 
 
 def _constant_definitions(index: Index, name: str) -> list[Location]:

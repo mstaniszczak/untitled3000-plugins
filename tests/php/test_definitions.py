@@ -923,3 +923,177 @@ def test_the_text_cache_is_shared_but_not_the_unsaved_text(project: Path) -> Non
     for t in threads:
         t.join(10)
     assert not any(t.is_alive() for t in threads)
+
+
+# -- review fixes ---------------------------------------------------------------------------------
+def test_dnf_parameter_types_give_the_type_of_a_variable(project: Path) -> None:
+    # a second class with the same method: only the real type tells them apart
+    (project / "src/Other.php").write_text(
+        "<?php\nnamespace App;\n\nclass Other { public function getTitle(): int {} }\n",
+        encoding="utf-8",
+    )
+    (project / "src/dnf.php").write_text(
+        "<?php\nnamespace App;\n\nuse App\\Entity\\Post;\n\n"
+        "function t((Post&\\Countable)|null $p, int $n) { $p->getTitle(); }\n",
+        encoding="utf-8",
+    )
+    found = defs(project, "src/dnf.php", "getTitle", at=2)
+    assert where(project, found) == [("src/Entity/Post.php", "public function getTitle(): ?string")]
+
+
+def test_names_in_attributes_are_classes_not_functions(project: Path) -> None:
+    (project / "src/Attribute").mkdir()
+    (project / "src/Attribute/Marker.php").write_text(
+        "<?php\nnamespace App\\Attribute;\n\n#[\\Attribute]\nfinal class Marker {}\n",
+        encoding="utf-8",
+    )
+    (project / "src/Attribute/Other.php").write_text(
+        "<?php\nnamespace App\\Attribute;\n\nclass Other {}\n", encoding="utf-8"
+    )
+    (project / "src/attr.php").write_text(
+        "<?php\nnamespace App;\n\nuse App\\Attribute\\{Marker, Other};\n\n"
+        "#[Marker('x')]\nclass A {\n    #[Other, Marker(name: 'y')]\n    public function f() {}\n"
+        "    #[Other(\n        1\n    ), Marker]\n    public function g() {}\n}\n",
+        encoding="utf-8",
+    )
+    for needle, at, target in (
+        ("Marker('x')", 1, "Marker.php"),
+        ("Other, Marker(name", 1, "Other.php"),
+        ("Marker(name", 1, "Marker.php"),
+        ("Marker]", 1, "Marker.php"),
+    ):
+        assert first(project, defs(project, "src/attr.php", needle, at=at))[0].endswith(target), needle
+
+
+def test_a_name_resolved_to_a_namespace_must_match_it(project: Path) -> None:
+    (project / "src/foreign.php").write_text(
+        "<?php\nnamespace App;\n\nuse Doctrine\\Foo\\Post;\n\nfunction f(Post $p) {}\n",
+        encoding="utf-8",
+    )
+    assert defs(project, "src/foreign.php", "Foo\\Post", at=5) == []
+    assert defs(project, "src/foreign.php", "Post $p", at=1) == []
+    # the real one still resolves
+    assert first(project, defs(project, "src/Controller/BlogController.php", "Article $a", at=1))[
+        0
+    ] == ("src/Entity/Post.php")
+
+
+def test_use_function_and_the_namespace_decide_which_function(project: Path) -> None:
+    (project / "src/Util").mkdir()
+    (project / "src/Util/fn.php").write_text(
+        "<?php\nnamespace App\\Util;\n\nfunction slugify(string $s): string { return $s; }\n"
+        "function local_only() {}\n",
+        encoding="utf-8",
+    )
+    (project / "src/global.php").write_text(
+        "<?php\nfunction slugify($s) { return 'global'; }\nfunction plain() {}\n", encoding="utf-8"
+    )
+    (project / "src/call1.php").write_text(
+        "<?php\nnamespace App\\Other;\n\nuse function App\\Util\\slugify;\n\nslugify('x');\n",
+        encoding="utf-8",
+    )
+    (project / "src/call2.php").write_text(
+        "<?php\nnamespace App\\Util;\n\nlocal_only();\nplain();\nslugify('y');\n", encoding="utf-8"
+    )
+    (project / "src/call3.php").write_text(
+        "<?php\nnamespace App\\X;\n\nplain();\n", encoding="utf-8"
+    )
+    one = defs(project, "src/call1.php", "slugify('x')", at=2)
+    assert [w[0] for w in where(project, one)] == ["src/Util/fn.php"]
+    assert [w[0] for w in where(project, defs(project, "src/call2.php", "slugify('y')", at=2))] == [
+        "src/Util/fn.php"
+    ]
+    assert first(project, defs(project, "src/call2.php", "plain()", at=1))[0] == "src/global.php"
+    assert first(project, defs(project, "src/call3.php", "plain()", at=1))[0] == "src/global.php"
+    assert first(project, defs(project, "src/call1.php", "slugify;", at=2))[0] == "src/Util/fn.php"
+
+
+def test_namespace_relative_names_indented_and_long_use_lines(project: Path) -> None:
+    (project / "src/rel.php").write_text(
+        "<?php\nnamespace App\\Entity;\n\n$p = new namespace\\Post();\n", encoding="utf-8"
+    )
+    assert first(project, defs(project, "src/rel.php", "namespace\\Post", at=11))[0] == (
+        "src/Entity/Post.php"
+    )
+    (project / "src/block.php").write_text(
+        "<?php\nnamespace A {\n    use App\\Entity\\Post;\n\n    function f(Post $p) {}\n}\n",
+        encoding="utf-8",
+    )
+    assert (
+        first(project, defs(project, "src/block.php", "Post $p", at=1))[0] == "src/Entity/Post.php"
+    )
+    pad = ", ".join(f"Pad{n}" for n in range(120))  # a group of well over 400 characters
+    (project / "src/group.php").write_text(
+        f"<?php\nnamespace App;\n\nuse App\\Entity\\{{{pad}, Post}};\n\nfunction f(Post $p) {{}}\n",
+        encoding="utf-8",
+    )
+    assert (
+        first(project, defs(project, "src/group.php", "Post $p", at=1))[0] == "src/Entity/Post.php"
+    )
+    # a trait `use` inside a class is not an import
+    (project / "src/tr.php").write_text(
+        "<?php\nnamespace App;\n\nclass T {\n    use Post;\n}\nfunction g(Post $p) {}\n",
+        encoding="utf-8",
+    )
+    assert first(project, defs(project, "src/tr.php", "Post $p", at=1))[0] == "src/Entity/Post.php"
+
+
+def test_a_missing_class_does_not_read_every_file(project: Path) -> None:
+    for n in range(1200):
+        (project / f"src/gen{n}.php").write_text(f"<?php\nclass Gen{n} {{}}\n", encoding="utf-8")
+    (project / "src/miss.php").write_text("<?php\nnew \\Nowhere\\Missing();\n", encoding="utf-8")
+    reads = 0
+    original = Index.read
+
+    def counting(self: Index, p: str | os.PathLike[str]) -> str | None:
+        nonlocal reads
+        reads += 1
+        return original(self, p)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Index, "read", counting)
+        assert defs(project, "src/miss.php", "Missing", at=1) == []
+    assert reads < 600
+
+
+def test_the_class_map_is_read_once_per_lookup(project: Path) -> None:
+    from php import defs_composer
+
+    (project / "vendor/composer/autoload_classmap.php").write_text(
+        "<?php\n$vendorDir = dirname(__DIR__);\nreturn array(\n);\n", encoding="utf-8"
+    )
+    (project / "src/many.php").write_text(
+        "<?php\nnamespace App;\n\n$a = new Nope1(); $b = new Nope2(); $c = new Nope3();\n"
+        "Nope1::x(); Nope2::y(); (new Nope3())->z();\n",
+        encoding="utf-8",
+    )
+    calls = 0
+    original = defs_composer._read_big
+
+    def counting(index: Index, path: str) -> str | None:
+        nonlocal calls
+        calls += 1
+        return original(index, path)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(defs_composer, "_read_big", counting)
+        defs(project, "src/many.php", "Nope1::x", at=7)
+    assert calls <= 1
+
+
+def test_the_active_text_is_capped_and_parsed_within_the_budget(project: Path) -> None:
+    body = (
+        "<?php\nclass Big {\n" + "    public function m() { return [1, 2, 3]; }\n" * 21_000 + "}\n"
+    )
+    tail = "$v = 1;\n$v;\n"
+    assert len(body) < defs_index.MAX_FILE_BYTES
+    path = project / "src/big.php"
+    path.write_text("<?php\n", encoding="utf-8")
+    snap = _snapshot(project)
+    req = Request("php", body + tail, len(body) + len(tail) - 4, str(path))
+    assert len(find_definitions(req, snap)) == 1  # the first $v
+    spent = Budget(deadline=time.monotonic() + 0.01)  # the parse is stopped, not finished
+    assert find_definitions(req, snap, spent) == []
+    huge = "<?php\n" + "// x\n" * 400_000 + tail
+    assert len(huge) > defs_index.MAX_FILE_BYTES
+    assert find_definitions(Request("php", huge, len(huge) - 4, str(path)), snap) == []

@@ -441,6 +441,8 @@ def test_the_budget_is_checked_while_tokenizing() -> None:
 
 
 def test_many_different_heredoc_ids_are_linear() -> None:
-    text = "<?php\n" + "".join(f"$a = <<<ID{n}\nx\nID{n};\n" for n in range(20_000)) + "class Z {}\n"
+    text = (
+        "<?php\n" + "".join(f"$a = <<<ID{n}\nx\nID{n};\n" for n in range(20_000)) + "class Z {}\n"
+    )
     assert _timed(text) < 3.0
     assert names(outline(text)) == ["Z"]

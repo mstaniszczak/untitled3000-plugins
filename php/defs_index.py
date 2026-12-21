@@ -237,6 +237,8 @@ class Index:
         self._root_state = _cache.root(self._key) if self.root is not None else _Root()
         #: the open tab's file and text (set by the lookup): searched before the project
         self.active: tuple[str, str] | None = None
+        #: answers worth keeping for this one lookup only (classes found or not, the class map)
+        self.local: dict[str, object] = {}
 
     def is_override(self, path: str) -> bool:
         return path_key(path) in self._overrides
@@ -277,7 +279,7 @@ class Index:
         p = os.fspath(path)
         override = self._overrides.get(path_key(p))
         if override is not None:
-            return override
+            return override if len(override) <= MAX_FILE_BYTES else None
         if not inside(self.root, p):
             return None
         try:

@@ -21,7 +21,16 @@ import re
 from dataclasses import dataclass
 
 from . import defs_markup, defs_php
-from .defs_index import NO_LIMIT, Budget, Cancelled, Index, Location, Snapshot, forget
+from .defs_index import (
+    MAX_FILE_BYTES,
+    NO_LIMIT,
+    Budget,
+    Cancelled,
+    Index,
+    Location,
+    Snapshot,
+    forget,
+)
 
 __all__ = [
     "SYNTAXES",
@@ -55,6 +64,8 @@ def find_definitions(
     out of time)."""
     snap = snap or Snapshot()
     if req.syntax not in SYNTAXES:
+        return []
+    if len(req.text) > MAX_FILE_BYTES:  # as large as the files that are not read
         return []
     path = req.path or ""
     if path:  # the open tab's text beats the disk's
