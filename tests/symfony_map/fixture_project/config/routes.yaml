@@ -1,0 +1,11 @@
+# attribute routes
+controllers:
+    resource:
+        path: ../src/Controller/
+        namespace: App\Controller
+    type: attribute
+
+legacy_feed:
+    path: /feed.xml
+    controller: App\Controller\BlogController::feed
+    methods: [GET]

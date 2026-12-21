@@ -1,0 +1,6 @@
+{
+  "name": "acme/shop",
+  "require": {"php": ">=8.2", "symfony/framework-bundle": "^7.2"},
+  "autoload": {"psr-4": {"App\\": "src/"}},
+  "autoload-dev": {"psr-4": {"App\\Tests\\": "tests/"}}
+}

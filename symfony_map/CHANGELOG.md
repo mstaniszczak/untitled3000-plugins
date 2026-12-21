@@ -1,0 +1,30 @@
+# Changelog - Symfony Map (`symfony_map`)
+
+All notable changes to this plugin are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses
+[Semantic Versioning](https://semver.org/). Releases are tagged `symfony_map/vX.Y.Z`.
+
+## [Unreleased]
+
+### Added
+
+- The plugin, based on untitled3000-plugins#19 by bstaniszczak, for editor 0.10.1 (plugin
+  API 1.9.0): go to definition for route names, templates, bundle templates (`@Bundle/...`),
+  the project's Twig functions / filters / tests, translation keys and Stimulus controllers;
+  hover and completion for route and template names; the *Symfony Routes* pane; *Go to Route*,
+  *Uses of This Template*, *Show Entity Diagram*, *Run Console Command*, *Refresh*; settings
+  `live`, `php`, `console`, `timeout`, `command_timeout`.
+
+### Changed (against the pull request)
+
+- Command ids are `symfony_map.*` (they were `symfony.*`).
+- The project's files are the editor's own list (`ctx.project_files()`); nothing walks the
+  disk. Only route names are a normal definition provider; the rest is a *fallback* one, so
+  it never sits next to a language server's answer or the `php` pack's.
+- `bin/console` runs only in a trusted folder and only for the Routes pane, *Go to Route*
+  and the command picker - never on a hover, completion or go to definition. The PHP is found
+  without a search in the current folder, the process tree is ended on a time-out and the
+  output is bounded. `php` as a string is one program (a path with spaces is fine).
+- Blocks, macros, PHP classes and Twig extensions in `vendor/` are left to the language
+  servers; a file outside the project folder (a link, a `composer.json` that points away) is
+  never read; searches have a budget and stop when the editor cancels them.
