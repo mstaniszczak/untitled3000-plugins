@@ -12,8 +12,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-_NAMESPACE = re.compile(r"^\s*namespace\s+([\w\\]+)\s*[;{]", re.MULTILINE)
-_USE = re.compile(r"^\s*use\s+([\w\\]+)(?:\s+as\s+(\w+))?\s*;", re.MULTILINE)
+_NAMESPACE = re.compile(r"^[ \t]*namespace[ \t]+([\w\\]+)[ \t]*[;{]", re.MULTILINE)
+_USE = re.compile(r"^[ \t]*use[ \t]+([\w\\]+)(?:[ \t]+as[ \t]+(\w+))?[ \t]*;", re.MULTILINE)
 _CLASS = re.compile(
     r"(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+(\w+)", re.ASCII
 )
@@ -23,8 +23,9 @@ _FUNCTION = re.compile(
 _PROPERTY = re.compile(
     r"(?:(?:public|protected|private|static|readonly|var)\s+)+(\??[\w\\|&]+\s+)?\$(\w+)"
 )
-_SKIP = re.compile(r"(?:\s+|//[^\n]*|#(?!\[)[^\n]*|/\*.*?\*/)+", re.DOTALL)
-_STRING = re.compile(r"""'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)\"""", re.DOTALL)
+MAX_GROUPS = 16  # attribute groups followed to find what they are on
+_NAME = re.compile(r"\\?([\w\\]+)")
+_KEY = re.compile(r"(\w+)[ \t\r\n]*:(?!:)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,54 @@ def line_of(text: str, offset: int) -> int:
     return bisect_left(_newlines(text), offset)
 
 
+def string_end(text: str, i: int) -> int:
+    """Index after the string that opens at ``text[i]`` (a quote); -1 when it is not closed
+    (one pass: the text after an unclosed quote is not searched again)."""
+    quote = text[i]
+    j, n = i + 1, len(text)
+    while j < n:
+        c = text[j]
+        if c == "\\":
+            j += 2
+        elif c == quote:
+            return j + 1
+        else:
+            j += 1
+    return -1
+
+
+@lru_cache(maxsize=8)
+def _last_comment_end(text: str) -> int:
+    return text.rfind("*/")
+
+
+def _line_end(text: str, pos: int) -> int:
+    """Index of the newline that ends the line of ``pos`` (the text's end when none)."""
+    nl = _newlines(text)
+    k = bisect_left(nl, pos)
+    return nl[k] if k < len(nl) else len(text)
+
+
+def skip(text: str, pos: int) -> int:
+    """``pos`` moved past whitespace and comments (``//``, ``#`` that is not ``#[``, ``/* */``);
+    an unclosed ``/*`` runs to the end. Linear: no pattern, line ends and the last ``*/`` are
+    looked up in tables."""
+    n = len(text)
+    while pos < n:
+        c = text[pos]
+        if c in " \t\r\n":
+            pos += 1
+        elif text.startswith("//", pos) or (c == "#" and not text.startswith("#[", pos)):
+            pos = _line_end(text, pos)
+        elif text.startswith("/*", pos):
+            if _last_comment_end(text) < pos + 2:
+                return n
+            pos = text.find("*/", pos + 2) + 2
+        else:
+            break
+    return pos
+
+
 def _closing(text: str, start: int, open_ch: str, close_ch: str) -> int:
     """Index of the bracket closing the one at ``start`` (-1: unbalanced); strings skipped."""
     depth = 0
@@ -84,8 +133,10 @@ def _closing(text: str, start: int, open_ch: str, close_ch: str) -> int:
     while i < len(text):
         ch = text[i]
         if ch in "'\"":
-            m = _STRING.match(text, i)
-            i = m.end() if m else i + 1
+            end = string_end(text, i)
+            if end < 0:
+                return -1
+            i = end
             continue
         if ch == open_ch:
             depth += 1
@@ -105,8 +156,10 @@ def split_top(text: str, sep: str = ",") -> list[str]:
     while i < len(text):
         ch = text[i]
         if ch in "'\"":
-            m = _STRING.match(text, i)
-            i = m.end() if m else i + 1
+            end = string_end(text, i)
+            if end < 0:
+                break  # the rest is one unclosed string
+            i = end
             continue
         if ch in "([{":
             depth += 1
@@ -124,19 +177,17 @@ def _arguments(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
     args: list[str] = []
     named: dict[str, str] = {}
     for part in split_top(text):
-        m = re.match(r"(\w+)\s*:(?!:)\s*(.*)$", part, re.DOTALL)
+        m = _KEY.match(part)
         if m:
-            named[m.group(1)] = m.group(2).strip()
+            named[m.group(1)] = part[m.end() :].strip()
         else:
             args.append(part)
     return tuple(args), named
 
 
 def _target(text: str, pos: int) -> Target:
-    while True:
-        m = _SKIP.match(text, pos)
-        if m:
-            pos = m.end()
+    for _ in range(MAX_GROUPS):
+        pos = skip(text, pos)
         if text.startswith("#[", pos):  # another attribute group on the same thing
             end = _closing(text, pos + 1, "[", "]")
             if end < 0:
@@ -144,6 +195,8 @@ def _target(text: str, pos: int) -> Target:
             pos = end + 1
             continue
         break
+    else:
+        return Target("")  # more attribute groups than anyone writes on one thing
     if m := _CLASS.match(text, pos):
         return Target("class", m.group(2))
     if m := _FUNCTION.match(text, pos):
@@ -163,16 +216,21 @@ def attributes(text: str) -> Iterator[Attribute]:
         end = _closing(text, start + 1, "[", "]")
         if end < 0:
             return
-        before = text[text.rfind("\n", 0, start) + 1 : start]
+        window = max(0, start - 400)
+        before = text[text.rfind("\n", window, start) + 1 or window : start]
         if "//" in before or before.lstrip().startswith(("*", "/*", "#")):
             pos = start + 2  # commented out
             continue
         target = _target(text, end + 1)
         for part in split_top(text[start + 2 : end]):
-            m = re.match(r"\\?([\w\\]+)\s*(?:\((.*)\))?\s*$", part, re.DOTALL)
-            if m:
-                args, named = _arguments(m.group(2) or "")
-                yield Attribute(m.group(1), args, named, start, target)
+            m = _NAME.match(part)
+            if m is None:
+                continue
+            rest = part[m.end() :].strip()
+            if rest and not (rest.startswith("(") and rest.endswith(")")):
+                continue
+            args, named = _arguments(rest[1:-1] if rest else "")
+            yield Attribute(m.group(1), args, named, start, target)
         pos = end + 1
 
 
@@ -180,7 +238,7 @@ def classes(text: str) -> list[tuple[str, int]]:
     """``(name, offset)`` of the classes (interfaces, traits, enums) declared in ``text``."""
     return [
         (m.group(2), m.start())
-        for m in re.finditer(r"^\s*" + _CLASS.pattern, text, re.MULTILINE | re.ASCII)
+        for m in re.finditer(r"^[ \t]*" + _CLASS.pattern, text, re.MULTILINE | re.ASCII)
     ]
 
 
@@ -189,12 +247,13 @@ def string(raw: str | None) -> str | None:
     """The text of a PHP string literal (None: not one)."""
     if raw is None:
         return None
-    m = _STRING.fullmatch(raw.strip())
-    if m is None:
+    raw = raw.strip()
+    if len(raw) < 2 or raw[0] not in "'\"" or string_end(raw, 0) != len(raw):
         return None
-    if m.group(1) is not None:  # single quotes: only \\ and \' are escapes
-        return re.sub(r"\\([\\'])", r"\1", m.group(1))
-    return re.sub(r'\\([\\"$])', r"\1", m.group(2))
+    body = raw[1:-1]
+    if raw[0] == "'":  # single quotes: only \\ and \' are escapes
+        return re.sub(r"\\([\\'])", r"\1", body)
+    return re.sub(r'\\([\\"$])', r"\1", body)
 
 
 def strings(raw: str | None) -> list[str]:

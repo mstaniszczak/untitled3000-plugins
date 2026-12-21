@@ -28,6 +28,9 @@ from .index import Location, ProjectIndex, location, token_at
 
 MAX_VENDOR_ENTRIES = 1000
 MAX_RESULTS = 20
+MAX_YAML_LINES = 5000
+CONTEXT = 300  # characters around a name that decide what it is
+STRING_WINDOW = 4000
 _TEMPLATE_CALL = re.compile(
     r"(?:\b(?:render|renderView|renderBlock|renderForm|include|source|Template|template_from_string)"
     r"\s*\(\s*(?:\[\s*)?"
@@ -78,30 +81,44 @@ def _string_in(text: str, a: int, b: int, offset: int) -> tuple[int, int] | None
 
 
 # -- templates ------------------------------------------------------------------------------------
+def twig_paths_in(text: str, root: str) -> list[tuple[str, str | None]]:
+    """``(folder, namespace or None)`` from the ``paths`` of ``config/packages/twig.yaml``.
+    A plain pass over the lines (no pattern with runs of spaces)."""
+    out: list[tuple[str, str | None]] = []
+    in_paths = False
+    for line in text.split("\n")[:MAX_YAML_LINES]:
+        stripped = line.strip()
+        if not in_paths:
+            if (
+                line[:1] in (" ", "\t")
+                and stripped.startswith("paths")
+                and stripped[5:].strip() == ":"
+            ):
+                in_paths = True
+            continue
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, colon, value = stripped.partition(":")
+        key = key.strip().strip("'\"")
+        value = value.strip().strip("'\"")
+        if line[:1] not in (" ", "\t") or not colon or not key or "'" in key or '"' in key:
+            in_paths = False
+            continue
+        if not all(ch.isalnum() or ch == "_" for ch in value):
+            in_paths = False
+            continue
+        folder = key.replace("%kernel.project_dir%", root)
+        if not os.path.isabs(folder):
+            folder = os.path.join(root, folder)
+        out.append((folder, value if value not in ("", "~", "null") else None))
+    return out
+
+
 def _twig_paths(index: ProjectIndex) -> list[tuple[str, str | None]]:
-    """``(folder, namespace or None)`` from ``config/packages/twig.yaml``'s ``paths``."""
     if index.root is None:
         return []
-    out: list[tuple[str, str | None]] = []
-    cfg = os.path.join(index.root, "config", "packages", "twig.yaml")
-    text = index.read(cfg) or ""
-    in_paths = False
-    for line in text.split("\n"):
-        if re.match(r"\s+paths\s*:", line):
-            in_paths = True
-            continue
-        if in_paths:
-            m = re.match(r"""\s+['"]?([^'":]+)['"]?\s*:\s*['"]?([\w]*)['"]?\s*$""", line)
-            if m is None:
-                if line.strip() and not line.strip().startswith("#"):
-                    in_paths = False
-                continue
-            folder = m.group(1).replace("%kernel.project_dir%", index.root)
-            if not os.path.isabs(folder):
-                folder = os.path.join(index.root, folder)
-            ns = m.group(2) if m.group(2) not in ("", "~", "null") else None
-            out.append((folder, ns))
-    return out
+    text = index.read(os.path.join(index.root, "config", "packages", "twig.yaml")) or ""
+    return twig_paths_in(text, index.root)
 
 
 def _bundle_dirs(index: ProjectIndex, ns: str) -> list[str]:
@@ -272,7 +289,7 @@ def definitions(index: ProjectIndex, path: str, text: str, offset: int) -> list[
     if region is None:
         return stimulus.definitions(index, text, offset)
     a, b, kind = region
-    s = _string_in(text, a + 2, b, offset)
+    s = _string_in(text, max(a + 2, offset - STRING_WINDOW), min(b, offset + STRING_WINDOW), offset)
     if s is not None:
         return _string_definitions(index, text, s, a)
     tok = token_at(text, offset, r"\w")
@@ -280,9 +297,9 @@ def definitions(index: ProjectIndex, path: str, text: str, offset: int) -> list[
         return []
     ta, tb = tok
     word = text[ta:tb]
-    before = text[a + 2 : ta]
-    after = text[tb:b]
-    tag = re.match(r"\s*-?\s*(\w+)", text[a + 2 : b])
+    before = text[max(a + 2, ta - CONTEXT) : ta]
+    after = text[tb : min(b, tb + CONTEXT)]
+    tag = re.match(r"\s*-?\s*(\w+)", text[a + 2 : min(b, a + 2 + CONTEXT)])
     tag_name = tag.group(1) if (tag and kind == "{%") else ""
 
     if tag_name == "block":
@@ -313,7 +330,7 @@ def _string_definitions(
 ) -> list[Location]:
     sa, sb = s
     value = text[sa:sb]
-    before = text[tag_start : sa - 1]
+    before = text[max(tag_start, sa - 1 - CONTEXT) : sa - 1]
     if _ROUTE_CALL.search(before):
         return []  # main.py: the routes (live or static)
     if template_call_before(before) or value.endswith(".twig"):
@@ -327,7 +344,7 @@ def _string_definitions(
         return stimulus.method(index, m.group(2), value)
     # a message key: 'a.b.c'|trans, t('a.b.c') — or any string that is one (a variable
     # translated later: {% set label = 'a.b.c' %})
-    after = text[sb + 1 : sb + 300]
+    after = text[sb + 1 : sb + 1 + CONTEXT]
     if (
         translations.is_twig_trans(after)
         or translations.is_trans_call(before)

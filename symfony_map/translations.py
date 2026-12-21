@@ -24,10 +24,12 @@ import os
 import re
 from collections.abc import Callable
 
+from . import php
 from .index import Location, ProjectIndex, location
 
 EXTS = (".yaml", ".yml", ".xlf", ".xliff", ".php", ".json")
 TITLE_MAX = 60
+CONTEXT = 200  # characters before / after a string that decide what it is
 MAX_DEPTH = 64  # nesting of a PHP / JSON translation file that is read
 _KEY_LIKE = re.compile(r"[\w\-]+(?:\.[\w\-]+)+")
 
@@ -42,13 +44,32 @@ def looks_like_key(value: str) -> bool:
 
 
 # -- YAML -----------------------------------------------------------------------------------------
-_YAML_KEY = re.compile(
-    r"""^(?P<indent>[ ]*)
-        (?: (?P<q>['"])(?P<qk>(?:(?!(?P=q)).)*)(?P=q)      # a quoted key
-          | (?P<k>[^\s'"\#\-:&*!|>{\[][^:\#]*?) )          # a plain one (no list item, anchor …)
-        [ \t]*:(?:[ \t]+(?P<v>.*))?$""",
-    re.X,
-)
+def _yaml_key(line: str) -> tuple[str, int, str] | None:
+    """``(key, column of the key, value)`` of a ``key: value`` line (None: not one). A plain
+    pass over the line: a pattern with a lazy run before ``:`` is quadratic on spaces."""
+    i = len(line) - len(line.lstrip(" "))
+    rest = line[i:]
+    if not rest:
+        return None
+    first = rest[0]
+    if first in "'\"":
+        end = rest.find(first, 1)
+        if end < 0:
+            return None
+        key, col, after = rest[1:end], i + 1, rest[end + 1 :].lstrip(" \t")
+        if not after.startswith(":"):
+            return None
+        tail = after[1:]
+    else:
+        if first in " \t'\"#-:&*!|>{[" or first.isspace():
+            return None
+        stop = min((k for k in (rest.find(":"), rest.find("#")) if k >= 0), default=-1)
+        if stop < 0 or rest[stop] == "#":
+            return None
+        key, col, tail = rest[:stop].strip(), i, rest[stop + 1 :]
+    if tail and tail[0] not in " \t":
+        return None
+    return key, col, tail.lstrip(" \t")
 
 
 def _closes(text: str, quote: str) -> bool:
@@ -82,7 +103,7 @@ def yaml_keys(text: str) -> Keys:
         pos += len(raw) + 1
         if n == 0 and line.startswith("\ufeff"):  # a byte order mark (Windows editors)
             line = " " + line[1:]  # keeps the offsets; no key is indented at the top
-            if _YAML_KEY.match(line[1:]):
+            if _yaml_key(line[1:]) is not None:
                 line = line[1:]
                 start += 1
         if quote:
@@ -97,14 +118,14 @@ def yaml_keys(text: str) -> Keys:
             if indent > block_indent:
                 continue
             block_indent = None
-        m = _YAML_KEY.match(line)
-        if m is None:
+        found = _yaml_key(line)
+        if found is None:
             continue
-        key = m.group("qk") if m.group("q") else m.group("k").strip()
+        key, col, raw_value = found
         while stack and stack[-1][0] >= indent:
             stack.pop()
         path = f"{stack[-1][1]}.{key}" if stack else key
-        value = (m.group("v") or "").strip()
+        value = raw_value.strip()
         if value[:1] in ("|", ">"):
             block_indent = indent
             value = ""
@@ -113,27 +134,19 @@ def yaml_keys(text: str) -> Keys:
             value = ""
         elif value[0] in "'\"" and not _closes(value[1:], value[0]):
             quote = value[0]
-        g = "qk" if m.group("q") else "k"
-        a = start + m.start(g)
+        a = start + col
         out.setdefault(path, (a, a + len(key), value.strip("'\"")))
     return out
 
 
 # -- PHP arrays, JSON -----------------------------------------------------------------------------
-_NESTED_TOKEN = re.compile(
-    r"""(?P<str>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")
-      | (?P<open>\[|\{|\barray\s*\()
-      | (?P<close>\]|\}|\))
-      | (?P<paren>\()
-      | (?P<arrow>=>|:)
-      | (?P<comment>/\*[\s\S]{0,2000}?\*/|//[^\n]*|\#[^\n]*)
-    """,
-    re.S | re.X,
-)
+_NEXT = re.compile(r"""['"\[{\]})(:/#=a]""")
 
 
 def nested_keys(text: str) -> Keys:
-    """Key paths of nested PHP arrays (``'a' => ['b' => 'x']``) or JSON objects."""
+    """Key paths of nested PHP arrays (``'a' => ['b' => 'x']``) or JSON objects. One pass: a
+    string or a comment that is not closed runs to the end of the text (no pattern is tried
+    again from every quote)."""
     out: Keys = {}
     stack: list[str | None] = []  # the key each open bracket belongs to (None: not a key's)
     pending: tuple[str, int, int] | None = None  # a string that may turn out to be a key
@@ -142,20 +155,67 @@ def nested_keys(text: str) -> Keys:
     def path_of(name: str) -> str:
         return ".".join([s for s in stack if s] + [name])
 
-    for m in _NESTED_TOKEN.finditer(text):
-        kind = m.lastgroup
-        if kind == "comment":
-            continue
-        if kind == "str":
-            raw = m.group()[1:-1]
+    n = len(text)
+    last_close = text.rfind("*/")
+    i = 0
+    while i < n:
+        m = _NEXT.search(text, i)
+        if m is None:
+            break
+        i = m.start()
+        c = text[i]
+        if c in "'\"":
+            end = php.string_end(text, i)
+            if end < 0:
+                break
+            raw = text[i + 1 : end - 1]
             if key is not None:  # a string value: 'key' => 'text'
-                p = path_of(key[0])
-                out.setdefault(p, (key[1], key[2], raw))
+                out.setdefault(path_of(key[0]), (key[1], key[2], raw))
                 key = None
-            pending = (raw, m.start() + 1, m.end() - 1)
-        elif kind == "arrow":
+            pending = (raw, i + 1, end - 1)
+            i = end
+        elif c == "/":
+            if text.startswith("/*", i):
+                if last_close < i + 2:
+                    break
+                i = text.find("*/", i + 2) + 2
+            elif text.startswith("//", i):
+                nl = text.find("\n", i)
+                i = n if nl < 0 else nl
+            else:
+                i += 1
+        elif c == "#":
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl
+        elif c == "=":
+            if text.startswith("=>", i):
+                key, pending = pending, None
+                i += 2
+            else:
+                i += 1
+        elif c == ":":
             key, pending = pending, None
-        elif kind == "open":
+            i += 1
+        elif c == "a":
+            word = text.startswith("array", i) and (
+                i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")
+            )
+            j = i + 5
+            while word and j < n and text[j] in " \t\r\n":
+                j += 1
+            if word and j < n and text[j] == "(":
+                if len(stack) >= MAX_DEPTH:
+                    return out
+                if key is not None:
+                    out.setdefault(path_of(key[0]), (key[1], key[2], ""))
+                    stack.append(key[0])
+                else:
+                    stack.append(None)
+                key = pending = None
+                i = j + 1
+            else:
+                i += 1
+        elif c in "[{":
             if len(stack) >= MAX_DEPTH:
                 return out  # not a translation file
             if key is not None:
@@ -164,23 +224,28 @@ def nested_keys(text: str) -> Keys:
             else:
                 stack.append(None)
             key = pending = None
-        elif kind == "paren":
+            i += 1
+        elif c == "(":
             stack.append(None)  # a call's parentheses close with ``)`` too
             key = pending = None
-        else:  # close
+            i += 1
+            if len(stack) > MAX_DEPTH:
+                return out
+        else:  # a closing bracket
             if stack:
                 stack.pop()
             key = pending = None
+            i += 1
     return out
 
 
 # -- XLIFF ----------------------------------------------------------------------------------------
-_XLIFF_UNIT = re.compile(
-    r"""<(?:trans-unit|unit)\b(?P<attrs>[^>]{0,2000})>(?P<body>[\s\S]{0,20000}?)</(?:trans-unit|unit)>"""
-)
-_XLIFF_ATTR = re.compile(r"""\b(resname|name|id)\s*=\s*(['"])(.*?)\2""")
-_XLIFF_SOURCE = re.compile(r"<source\b[^>]*>(.*?)</source>", re.S)
-_XLIFF_TARGET = re.compile(r"<target\b[^>]*>(.*?)</target>", re.S)
+_XLIFF_OPEN = re.compile(r"<(trans-unit|unit)\b")
+UNIT_ATTRS_MAX = 2000
+UNIT_BODY_MAX = 4000  # a unit longer than this is not read
+_XLIFF_ATTR = re.compile(r"""(?<![\w-])(resname|name|id)\s*=\s*(['"])([^'"]*?)\2""")
+_XLIFF_SOURCE = re.compile(r"<source\b[^>]{0,200}>(.*?)</source>", re.S)
+_XLIFF_TARGET = re.compile(r"<target\b[^>]{0,200}>(.*?)</target>", re.S)
 
 
 def _unxml(s: str) -> str:
@@ -189,21 +254,44 @@ def _unxml(s: str) -> str:
     return s
 
 
+def _units(text: str) -> list[tuple[int, str, int, str]]:
+    """``(start of the attributes, attributes, start of the body, body)`` of each unit.
+    Bounded searches: a unit that does not close in :data:`UNIT_BODY_MAX` characters, or has
+    no end of tag in :data:`UNIT_ATTRS_MAX`, is skipped, and the text goes on after its tag."""
+    out = []
+    ends = {"trans-unit": text.rfind("</trans-unit>"), "unit": text.rfind("</unit>")}
+    pos = 0
+    while (m := _XLIFF_OPEN.search(text, pos)) is not None:
+        pos = m.end()
+        tag = m.group(1)
+        if ends[tag] < pos:
+            continue
+        gt = text.find(">", pos, pos + UNIT_ATTRS_MAX)
+        if gt < 0:
+            continue
+        close = text.find(f"</{tag}>", gt + 1, gt + 1 + UNIT_BODY_MAX)
+        if close < 0:
+            continue
+        out.append((pos, text[pos:gt], gt + 1, text[gt + 1 : close]))
+        pos = close
+    return out
+
+
 def xliff_keys(text: str) -> Keys:
     out: Keys = {}
-    for m in _XLIFF_UNIT.finditer(text):
-        target = _XLIFF_TARGET.search(m.group("body"))
+    for attrs_at, attrs_text, body_at, body in _units(text):
+        target = _XLIFF_TARGET.search(body)
         value = " ".join(_unxml(target.group(1)).split()) if target else ""
         names: list[tuple[str, int, int]] = []
-        attrs = {a.group(1): a for a in _XLIFF_ATTR.finditer(m.group("attrs"))}
+        attrs = {a.group(1): a for a in _XLIFF_ATTR.finditer(attrs_text)}
         for attr in ("resname", "name", "id"):  # the key: resname / name, else the id
             a = attrs.get(attr)
             if a is not None:
-                at = m.start("attrs") + a.start(3)
+                at = attrs_at + a.start(3)
                 names.append((_unxml(a.group(3)), at, at + len(a.group(3))))
-        src = _XLIFF_SOURCE.search(m.group("body"))
+        src = _XLIFF_SOURCE.search(body)
         if src is not None:
-            at = m.start("body") + src.start(1)
+            at = body_at + src.start(1)
             names.append((_unxml(src.group(1)).strip(), at, at + len(src.group(1))))
         for name, a, b in names:
             out.setdefault(name, (a, b, value))
@@ -278,7 +366,7 @@ _STRING = re.compile(r"""(['"])((?:(?!\1)[^\\\n]|\\.)*)\1""")
 def is_trans_call(before: str) -> bool:
     """``before`` (the text up to a string's opening quote) ends in ``->trans(``, ``t(``,
     ``new TranslatableMessage(``."""
-    return _TRANS_CALL_BEFORE.search(before) is not None
+    return _TRANS_CALL_BEFORE.search(before[-CONTEXT:]) is not None
 
 
 def twig_domain(text: str, after: str) -> str | None:

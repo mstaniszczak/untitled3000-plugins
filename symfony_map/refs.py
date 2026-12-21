@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+WINDOW = 1000
 _QUOTED = re.compile(r"""(['"])((?:(?!\1)[^\\\n]|\\.)*)(\1|$)""")
 _ROUTE_CALL = re.compile(
     r"(?:\b(?:path|url|generateUrl|redirectToRoute|generate)|->\s*generate)\s*\(\s*$"
@@ -42,6 +43,14 @@ def _strings_at(line: str, col: int) -> list[re.Match[str]]:
 
 
 def ref_at(line: str, col: int) -> Ref | None:
+    """The reference whose string contains column ``col`` (only a window of the line around
+    the caret is read)."""
+    a = max(0, col - WINDOW)
+    found = _ref_at(line[a : col + WINDOW], col - a)
+    return None if found is None else Ref(found.kind, found.name, found.begin + a, found.end + a)
+
+
+def _ref_at(line: str, col: int) -> Ref | None:
     """The reference whose string contains column ``col`` (the quotes' inner edges count)."""
     for m in _strings_at(line, col):
         text = m.group(2)
@@ -55,6 +64,13 @@ def ref_at(line: str, col: int) -> Ref | None:
 
 
 def completion_at(line: str, col: int) -> Ref | None:
+    """Like :func:`ref_at` (the same window)."""
+    a = max(0, col - WINDOW)
+    found = _completion_at(line[a : col + WINDOW], col - a)
+    return None if found is None else Ref(found.kind, found.name, found.begin + a, found.end + a)
+
+
+def _completion_at(line: str, col: int) -> Ref | None:
     """Like :func:`ref_at` for a string that is still being typed: a route name after a
     route call, a template name after ``render(`` / ``extends`` / ``include`` …"""
     for m in _strings_at(line, col):

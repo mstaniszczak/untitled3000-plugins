@@ -16,6 +16,7 @@ from . import stimulus, translations, twig
 from .index import Location, ProjectIndex
 
 SYNTAXES = ("php", "twig", "html")
+LINE_WINDOW = 2000
 
 
 def definitions(
@@ -63,12 +64,14 @@ def _php(index: ProjectIndex, text: str, offset: int) -> list[Location]:
         return stimulus.definitions(index, text, offset)
     bol = text.rfind("\n", 0, offset) + 1
     eol = text.find("\n", offset)
-    line = text[bol : eol if eol >= 0 else len(text)]
+    eol = eol if eol >= 0 else len(text)
+    bol = max(bol, offset - LINE_WINDOW)  # a minified file: the part around the caret
+    line = text[bol : min(eol, offset + LINE_WINDOW)]
     s = _string_at(line, offset - bol)
     if s is None:
         return []
     a, b = s
-    value, before, after = line[a:b], line[: a - 1], line[b + 1 :]
+    value, before, after = line[a:b], line[: a - 1][-300:], line[b + 1 :][:300]
     if value.endswith(".twig") or twig.template_call_before(before):
         return twig.template_definitions(index, value)
     if translations.is_trans_call(before) or translations.looks_like_key(value):

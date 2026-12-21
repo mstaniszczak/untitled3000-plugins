@@ -15,7 +15,7 @@ import re
 
 from .index import Location, ProjectIndex, location, token_at
 
-_ATTR = re.compile(r"""([\w:@.\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.S)
+_ATTR = re.compile(r"""(?<![\w:@.\-])([\w:@.\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.S)
 TAG_WINDOW = 4000
 MAX_CONTROLLERS = 20
 _FOLDERS = ("assets/controllers", "assets/js/controllers", "assets/scripts/controllers")
@@ -23,36 +23,32 @@ _FOLDERS = ("assets/controllers", "assets/js/controllers", "assets/scripts/contr
 
 def attribute_at(text: str, offset: int) -> tuple[str, int, int] | None:
     """``(attribute name, value start, value end)`` of the attribute value containing
-    ``offset`` inside an HTML tag."""
-    lt = text.rfind("<", max(0, offset - TAG_WINDOW), offset)
+    ``offset`` inside an HTML tag. Looks :data:`TAG_WINDOW` characters around the caret, in
+    one pass over them (a ``>`` inside an attribute's quotes does not close the tag)."""
+    lo = max(0, offset - TAG_WINDOW)
+    lt = text.rfind("<", lo, offset)
     if lt < 0:
         return None
-    text = text[: offset + TAG_WINDOW]  # a tag longer than this is not one worth reading
-    gt = text.rfind(">", lt, offset)
-    # a ``>`` inside a Twig expression or an attribute value does not close the tag
-    if gt >= 0 and not _inside_quotes(text, lt, gt):
-        return None
-    end = text.find(">", offset)
-    while end >= 0 and _inside_quotes(text, lt, end):
-        end = text.find(">", end + 1)
-    if end < 0:
-        end = len(text)
-    for m in _ATTR.finditer(text, lt, end):
-        g = 2 if m.group(2) is not None else 3
-        if m.start(g) <= offset <= m.end(g):
-            return m.group(1).lower(), m.start(g), m.end(g)
-    return None
-
-
-def _inside_quotes(text: str, a: int, i: int) -> bool:
+    limit = min(len(text), offset + TAG_WINDOW)
     quote = ""
-    for ch in text[a:i]:
+    end = limit
+    for i in range(lt + 1, limit):
+        ch = text[i]
         if quote:
             if ch == quote:
                 quote = ""
         elif ch in "\"'":
             quote = ch
-    return quote != ""
+        elif ch == ">":
+            end = i
+            break
+    if end < offset:
+        return None  # the tag closed before the caret
+    for m in _ATTR.finditer(text, lt, end):
+        g = 2 if m.group(2) is not None else 3
+        if m.start(g) <= offset <= m.end(g):
+            return m.group(1).lower(), m.start(g), m.end(g)
+    return None
 
 
 def files(index: ProjectIndex, name: str) -> list[str]:
@@ -84,15 +80,32 @@ def controller(index: ProjectIndex, name: str) -> list[Location]:
     return [Location(f, 0, 0, f"Stimulus controller {name}") for f in files(index, name)]
 
 
+_METHOD = "^[ \\t]*(?:async\\s+)?({})\\s*\\([^)]{{0,300}}\\)\\s*\\{{"
+_ACTION = re.compile(r"(?<![\w.:\-@])(?:[\w.:\-@]+->)?([\w\-]+)#([\w]+)")
+_TARGETS = re.compile(r"static\s+targets\s*=\s*\[([^\]]{0,500})\]")
+
+
+def methods_in(text: str, method_name: str) -> list[tuple[int, int]]:
+    """``(start, end)`` of the name of ``method_name() {`` declarations in a controller."""
+    pattern = re.compile(_METHOD.format(re.escape(method_name)), re.M)
+    return [(m.start(1), m.end(1)) for m in pattern.finditer(text)]
+
+
+def targets_in(text: str, target_name: str) -> tuple[int, int] | None:
+    """Where ``target_name`` is in the controller's ``static targets = [...]``."""
+    m = _TARGETS.search(text)
+    if m is None:
+        return None
+    t = re.search(r"(['\"])(" + re.escape(target_name) + r")\1", m.group(1))
+    return None if t is None else (m.start(1) + t.start(2), m.start(1) + t.end(2))
+
+
 def method(index: ProjectIndex, name: str, method_name: str) -> list[Location]:
     out = []
-    pattern = re.compile(
-        r"^[ \t]*(?:async\s+)?(" + re.escape(method_name) + r")\s*\([^)]*\)\s*\{", re.M
-    )
     for f in files(index, name):
         text = index.read(f) or ""
-        for m in pattern.finditer(text):
-            out.append(location(f, text, m.start(1), m.end(1), f"{name}#{method_name}"))
+        for a, b in methods_in(text, method_name):
+            out.append(location(f, text, a, b, f"{name}#{method_name}"))
     return out or controller(index, name)
 
 
@@ -100,20 +113,17 @@ def target(index: ProjectIndex, name: str, target_name: str) -> list[Location]:
     out = []
     for f in files(index, name):
         text = index.read(f) or ""
-        m = re.search(r"static\s+targets\s*=\s*\[([^\]]*)\]", text)
-        if m is not None:
-            t = re.search(r"(['\"])(" + re.escape(target_name) + r")\1", m.group(1))
-            if t is not None:
-                at = m.start(1) + t.start(2)
-                out.append(location(f, text, at, at + len(target_name), f"target {target_name}"))
-                continue
-        out.append(Location(f, 0, 0, f"Stimulus controller {name}"))
+        hit = targets_in(text, target_name)
+        if hit is not None:
+            out.append(location(f, text, hit[0], hit[1], f"target {target_name}"))
+        else:
+            out.append(Location(f, 0, 0, f"Stimulus controller {name}"))
     return out
 
 
 def _action(index: ProjectIndex, value: str, rel: int) -> list[Location]:
     """``click->hello#greet:prevent`` with the caret at ``rel`` within the value."""
-    for m in re.finditer(r"(?:[\w.:\-@]+->)?([\w\-]+)#([\w]+)", value):
+    for m in _ACTION.finditer(value):
         if m.start() <= rel <= m.end():
             if rel <= m.end(1):
                 return controller(index, m.group(1))

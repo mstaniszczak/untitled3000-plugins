@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -223,6 +223,7 @@ def routes_in(text: str, file: str = "") -> list[Route]:
     namespace = php.namespace_of(text)
     out: list[Route] = []
     declared = php.classes(text)
+    starts = [at for _, at in declared]
     prefixes: dict[str, tuple[str, str, tuple[str, ...]]] = {}  # class → path, name, methods
     for attr in php.attributes(text):
         if attr.target.kind == "class":
@@ -233,7 +234,8 @@ def routes_in(text: str, file: str = "") -> list[Route]:
                     tuple(m.upper() for m in php.strings(attr.get("methods"))),
                 )
             continue
-        cls = next((name for name, at in reversed(declared) if at < attr.offset), "")
+        k = bisect_left(starts, attr.offset) - 1
+        cls = declared[k][0] if k >= 0 else ""
         if attr.target.kind != "method" or not _is_route(attr) or not cls:
             continue
         prefix_path, prefix_name, prefix_methods = prefixes.get(cls, ("", "", ()))
