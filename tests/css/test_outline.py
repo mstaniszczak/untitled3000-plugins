@@ -172,3 +172,62 @@ def test_the_cost_grows_linearly_with_the_text(unit: str) -> None:
         t1 = max(_seconds(fn, small), 0.002)
         t4 = _seconds(fn, big)
         assert t4 < t1 * 12, (unit, t1, t4)
+
+
+def test_less_interpolation_does_not_split_blocks() -> None:
+    text = (
+        '@p: btn;\n.@{p}-btn { @{p}-color: red; a: ~"@{x}"; }\n@{sel} { b: c }\n.after { d: e }\n'
+    )
+    assert _shape(outline.outline(text, line_comments=True)) == [
+        ("variable", "@p", "", []),
+        ("class", ".@{p}-btn", "", []),
+        ("class", "@{sel}", "", []),
+        ("class", ".after", "", []),
+    ]
+
+
+def test_names_and_details_are_the_text_as_written() -> None:
+    text = (
+        '@mixin m($a: "x") { a: b }\n'
+        'input[type="text"] { a: b }\n'
+        ".col-#{$i} .x { a: b }\n"
+        ".card { &__title-#{$card-gap} { a: b } }\n"
+        "#{$sel} { a: b }\n"
+        "/* c */ .after { a: b }\n"
+    )
+    shape = _shape(outline.outline(text))
+    assert shape[0] == ("method", "m", '($a: "x")', [])
+    assert [s[1] for s in shape[1:]] == [
+        'input[type="text"]',
+        ".col-#{$i} .x",
+        ".card",
+        "#{$sel}",
+        ".after",
+    ]
+    assert shape[3][3][0][1] == "&__title-#{$card-gap}"
+    # offsets still point at the name in the original text
+    nodes = outline.outline(text)
+    assert text[nodes[4].name_start : nodes[4].name_end] == "#{$sel}"
+
+
+def test_a_semicolon_in_parentheses_ends_nothing() -> None:
+    text = ".m(@a; @b) { x: y }\n.n(@c: 1; @d: 2) when (@c > 0) { x: y }\n@v: 1;\n"
+    assert [n.name for n in outline.outline(text)] == [".m", ".n(@c: 1; @d: 2) when (@c > 0)", "@v"]
+
+
+def test_a_long_unquoted_data_uri_is_one_value() -> None:
+    uri = "data:image/svg+xml;base64," + "A/B//C+" * 200  # well over 300 characters
+    text = f".a {{ background: url({uri}); color: red }}\n.b {{ c: d }}\n"
+    assert [n.name for n in outline.outline(text)] == [".a", ".b"]
+    assert [sel for sel, _s, _e in scan.rules(text)] == [".a", ".b"]
+    many = "a{b:url(" * 20_000  # an unclosed url( on every line stays linear (see below)
+    scan.clean(many)
+
+
+def test_the_last_declaration_needs_no_semicolon() -> None:
+    text = "$a: 1;\n.x { --y: 2 }\n$z: 3"
+    assert _shape(outline.outline(text)) == [
+        ("variable", "$a", "", []),
+        ("class", ".x", "", [("variable", "--y", "", [])]),
+        ("variable", "$z", "", []),
+    ]

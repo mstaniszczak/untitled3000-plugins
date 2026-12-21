@@ -63,7 +63,7 @@ def _squash(text: str, limit: int) -> str:
 
 def _node_of(b: scan.Block) -> Node | None:
     """The entry of a block, or None when it only groups what is inside."""
-    head = b.head
+    head = b.original
     if b.kind == "rule":
         less = _LESS_MIXIN.match(head)
         if less is not None and less.end() == len(head.rstrip()):
