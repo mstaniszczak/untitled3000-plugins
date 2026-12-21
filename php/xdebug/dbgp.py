@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 _NS = re.compile(r"^\{[^}]*\}")
+_PROLOG = re.compile(rb"^\s*<\?xml[^>]*\?>")
 
 #: the largest packet taken from a peer (a property page with ``max_data`` is far smaller)
 MAX_PACKET_BYTES = 16 * 1024 * 1024
@@ -93,6 +94,9 @@ def _parse(body: bytes) -> ET.Element:
     # Xdebug never sends a DTD; entity declarations are how XML bombs are made
     if b"<!DOCTYPE" in body or b"<!ENTITY" in body:
         raise ProtocolError("a packet with a DTD")
+    # the prolog says iso-8859-1, but PHP's strings (messages, values) arrive as UTF-8:
+    # drop the declaration and read the bytes as UTF-8 (invalid bytes become U+FFFD)
+    body = _PROLOG.sub(b"", body, count=1).decode("utf-8", "replace").encode("utf-8")
     try:
         return _strip_namespaces(ET.fromstring(body))
     except ET.ParseError:

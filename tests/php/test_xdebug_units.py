@@ -189,3 +189,14 @@ def test_frames_open_only_files_of_the_roots() -> None:
     assert not paths.is_inside("C:\\Windows\\win.ini", ["C:\\Work\\App"])
     assert paths.is_inside("//host/share/a.php", ["//HOST/share"])
     assert os.sep in ("/", "\\")
+
+
+def test_the_declared_iso_8859_1_is_ignored_php_sends_utf_8() -> None:
+    body = '<?xml version="1.0" encoding="iso-8859-1"?>\n<response>boom ż</response>'.encode()
+    assert dbgp.PacketParser().feed(_packet_bytes(body))[0].text == "boom ż"
+    bad = b'<?xml version="1.0" encoding="iso-8859-1"?><response>\xff</response>'
+    assert dbgp.PacketParser().feed(_packet_bytes(bad))[0].text == "\ufffd"
+
+
+def _packet_bytes(body: bytes) -> bytes:
+    return str(len(body)).encode() + b"\0" + body + b"\0"
