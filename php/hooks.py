@@ -97,7 +97,7 @@ def phpactor_start(start: api.ServerStart) -> api.ServerLaunch | None:
     if start.os == "windows":
         raise api.HookError(
             "phpactor does not run on native Windows (it needs PHP's posix extension, which "
-            "PHP for Windows lacks): use intelephense, or phpactor inside WSL"
+            "PHP for Windows lacks): use intelephense"
         )
     return None
 
