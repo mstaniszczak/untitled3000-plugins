@@ -14,7 +14,11 @@ All notable changes to this plugin are documented here. The format follows
   (Scintilla's HTML lexer for PHP inside HTML and for files without a closing tag, and for
   Twig; the properties lexer for `.env`).
 - Language servers: `intelephense` (on), `phpactor` (off; trusted folders only, the
-  project's `vendor/bin` first) and `twiggy` (on; `framework` is `ignore` in an untrusted
-  folder). Install hints; nothing is installed for you.
+  project's `vendor/bin` first; not on native Windows: it needs PHP's posix extension) and
+  `twiggy` (on; always sent its complete settings; `framework` falls back to `ignore`, with a
+  note, in an untrusted folder, without PHP or a console, or when the console prints no
+  JSON; refused for a single file). Install hints; nothing is installed for you.
+- Symfony routes and Twig functions in twiggy need editor 0.10.1 (0.10.0 does not send the
+  settings at start).
 - Settings `php.intelephense.*` and `php.twiggy.*`.
 - Not yet: outline, go to definition without a server, Xdebug.

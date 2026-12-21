@@ -23,7 +23,7 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
 | Server | For | On by default | Install |
 |---|---|---|---|
 | `intelephense` | PHP | yes | `npm install -g intelephense` |
-| `phpactor` | PHP | **no** | `composer global require phpactor/phpactor` |
+| `phpactor` | PHP | **no**; **not on native Windows** | `composer global require phpactor/phpactor` |
 | `twiggy` | Twig | yes | `npm install -g twiggy-language-server` |
 
 Nothing is installed for you: when a program is missing the status bar and the **Language
@@ -33,8 +33,8 @@ e.g. `{"*.tpl": "twig"}`.
 ## Requirements
 
 - **Untitled 3000 0.10.0 or newer** (plugin API 1.8.0).
-- [Node.js](https://nodejs.org) for intelephense and twiggy, [PHP](https://www.php.net) and
-  [Composer](https://getcomposer.org) for phpactor (and for twiggy's Symfony knowledge).
+- [Node.js](https://nodejs.org) for intelephense and twiggy, [PHP](https://www.php.net) for twiggy's Symfony
+  knowledge, and PHP with [Composer](https://getcomposer.org) for phpactor (Linux / macOS).
 - The plugin itself uses only the Python standard library and the editor's plugin API.
 
 ## Install
@@ -50,23 +50,26 @@ tag).
    `%APPDATA%\npm\intelephense.cmd` and `twiggy-language-server.cmd`; that folder is on
    `PATH`, and the editor finds the `.cmd` shims there and starts them through `cmd.exe`
    (file names with `&` or `%` are passed safely).
-2. Only for phpactor and twiggy's Symfony knowledge: install PHP (the zip from windows.php.net) and Composer. `php.exe` does **not** have to be on `PATH`:
-   set `php.twiggy.php_executable` to its full path. phpactor: `composer global require
-   phpactor/phpactor` writes `%APPDATA%\Composer\vendor\bin\phpactor.bat`; add that folder to
-   `PATH`, or `composer require --dev phpactor/phpactor` in the project (its
-   `vendor\bin\phpactor.bat` is used in a trusted folder).
-3. **Check that it is found**: restart the editor (or **LSP: Restart Servers**), open a
-   `.php` file and look at the status bar: `intelephense` should say it is starting or ready,
-   `… not found` means the program is not on `PATH` of the editor — the editor sees the
-   `PATH` it was started with, so restart it after changing `PATH`. *Language Servers…*
-   shows the program found and the notes below.
-4. **WSL and Docker**: a project or PHP **inside WSL or a Docker container** is not supported
+2. For twiggy's Symfony knowledge (routes, Twig functions) install PHP (the zip from
+   windows.php.net) and give twiggy its `php.exe`: `php` on `PATH`, or the full path in
+   `php.twiggy.php_executable` (e.g. `C:\tools\php 8.4\php.exe`; a space in the path is
+   fine). Without PHP twiggy still completes variables, blocks and templates.
+3. **phpactor does not run on native Windows**: it needs PHP's `posix` extension, which PHP
+   for Windows does not have (`php -m` lists no `posix`). Use intelephense; the pack refuses
+   to start phpactor on Windows and says why in the Language Servers tab.
+4. **Check that it is found**: restart the editor (or **LSP: Restart Language Servers**),
+   open a `.php` file and look at the status bar: `intelephense` should say it is starting or
+   ready, `… not found` means the program is not on the `PATH` the editor was started with —
+   restart the editor after changing `PATH`. *Language Servers…* shows the notes below.
+5. **WSL and Docker**: a project or PHP **inside WSL or a Docker container** is not supported
    by the servers of a pack in plugin API 1.8.0 (they run on the machine of the editor, with
    its programs). Open the project through its Windows path, or install the servers there.
 
-Windows is what this pack has been checked on first (the program lookup and the start of
-`.cmd` shims are tested). What has **not** been checked on Windows is each server's own
-behaviour — start it and watch the *Language Servers* tab.
+What was measured (Windows 11, intelephense 1.18.5, twiggy 26.10.1, PHP 8.4, a project in a
+folder with spaces and non-ASCII characters, programs also in a path with a space):
+intelephense and twiggy start from the npm `.cmd` shims, twiggy runs `php bin/console` of a
+Symfony app and completes route names and Twig functions, and in an untrusted folder PHP is
+never run. phpactor was not run (see above).
 
 ## Trust
 
@@ -79,8 +82,8 @@ cannot make the editor run its code:
   **only in a trusted folder**, and looks in the project's `vendor/bin` first.
 - `twiggy` learns a Symfony app's routes, functions and globals by running the project's
   `bin/console`. In an untrusted folder the pack sets `twiggy.framework` to `ignore`
-  whatever the settings say, so it works from the templates alone (the Language Servers tab
-  shows a note); in a trusted folder it uses `php.twiggy.*`.
+  whatever the settings say and runs nothing of the project (the Language Servers tab shows
+  a note); it then works from the templates alone. In a trusted folder it uses `php.twiggy.*`.
 
 The settings that name a program or a file of the project (`php.twiggy.php_executable`,
 `php.twiggy.symfony_console_path`, `php.twiggy.vanilla_twig_environment_path`) are machine
@@ -103,12 +106,16 @@ phpactor.
 
 ## phpactor instead of intelephense
 
+On Linux and macOS (not on native Windows, see above):
+
 ```jsonc
 "lsp": {"servers": {"intelephense": {"enabled": false}, "phpactor": {"enabled": true}}}
 ```
 
-phpactor is free and also renames. It needs PHP and runs project code: trusted folders only.
-Its own settings live in `.phpactor.json` in the project.
+phpactor is free and also renames. It needs PHP with the `posix` extension and runs project
+code (its Composer autoloader): trusted folders only, the project's `vendor/bin` first. Its own
+settings live in `.phpactor.json` in the project. `php.twiggy.php_executable` is twiggy's PHP
+and has nothing to do with phpactor.
 
 ## Settings
 
@@ -118,29 +125,38 @@ All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per proj
 | Setting | Default | Meaning |
 |---|---|---|
 | `php.intelephense.php_version` | `""` | PHP version intelephense checks against (`"8.3.0"`); empty = its own choice |
-| `php.intelephense.max_file_size` | `5000000` | PHP files larger than this (bytes) are not indexed |
-| `php.twiggy.framework` | `"symfony"` | `symfony`, `craft`, `twig` or `ignore` (always `ignore` in an untrusted folder) |
-| `php.twiggy.php_executable` | `""` | the PHP twiggy runs `bin/console` with; empty = `php` on `PATH`. Machine setting |
+| `php.intelephense.max_file_size` | `5000000` | PHP files larger than this (bytes) are not indexed; at most `100000000` |
+| `php.twiggy.framework` | `"symfony"` | `symfony`, `craft`, `twig` or `ignore` (`ignore` in an untrusted folder or when it cannot work, see above) |
+| `php.twiggy.php_executable` | `""` | the PHP twiggy runs the project's `bin/console` with (not phpactor's); empty = `php` on `PATH`. A relative path is relative to the project. Machine setting |
 | `php.twiggy.symfony_console_path` | `""` | the console, relative to the project; empty = twiggy's default. Machine setting |
 | `php.twiggy.vanilla_twig_environment_path` | `""` | with framework `twig`: the PHP file building the Twig environment. Machine setting |
 
-Paths are passed to twiggy as written (drive letters and backslashes are fine, e.g.
-`C:\tools\php\php.exe`). Whether twiggy accepts a `php_executable` with a space in it is not
-verified: if it does not start, use a path without spaces or put `php` on `PATH`.
+Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`).
 
 ## Symfony and Twig notes
 
 - Twig highlighting uses Scintilla's HTML lexer in its template mode: `{% … %}` and
   `{{ … }}` code is coloured with the template styles, tags such as `block`, `extends`,
   `for` and the tests (`is defined`) as keywords.
-- For routes, Twig functions and templates in Symfony projects twiggy needs
-  `bin/console` to run (`php.twiggy.framework` `symfony`, a trusted folder). Symfony
-  specific lookups (route names, translations) are done by the **Symfony Map** plugin.
+- twiggy needs a **project folder**: a Twig file opened on its own (no folder) is refused with
+  the message "twiggy needs a project folder".
+- **Symfony routes and Twig functions need editor 0.10.1 or newer.** Editor 0.10.0 does not
+  send a server its settings when it starts if the server asks for configuration changes, as
+  twiggy does; with 0.10.0 twiggy completes variables, blocks and templates, but knows no
+  routes or functions of the app.
+- twiggy replaces *all* its defaults with the settings it is sent and crashes on missing or
+  unusable ones, so the pack always sends the complete section and switches `framework`
+  to `ignore` (one note in the Language Servers tab says why) when PHP cannot be found, the
+  project has no console (`bin/console`, or `php.twiggy.symfony_console_path`), the console
+  prints no JSON for `debug:router` / `debug:twig` (checked once at start, 3 s at most; a
+  console that is slower is let through), a Craft or plain-Twig setup lacks its files, or
+  the framework name is unknown. In an untrusted folder the check never runs the console.
 
 ## Not there yet
 
-Outline, go to definition without a language server, Xdebug debugging, PHP CS Fixer
-formatting and the web packs (JavaScript, CSS …) are planned for later releases.
+Outline, go to definition without a language server and Xdebug debugging are planned for
+later releases.
+
 Known colouring limit: Scintilla reads a PHP 8 attribute `#[Route('/')]` as a `#` comment.
 
 ## Tests
