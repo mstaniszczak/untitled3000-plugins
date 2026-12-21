@@ -1,0 +1,5 @@
+$primary: #336699;
+$gap: 4px;
+$font-stack: Helvetica, sans-serif;
+@function double($n) { @return $n * 2; }
+%card { padding: $gap; }

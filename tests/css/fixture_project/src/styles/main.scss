@@ -1,0 +1,17 @@
+@use "vars" as v;
+@use "mixins" as *;
+@use "./components/button";
+@import "~lib/scss/theme";
+
+:root { --space: 8px; }
+
+.card {
+  @extend %card;
+  padding: v.$gap;
+  margin: v.double(2);
+  @include button(v.$primary);
+  @include rounded_corners;
+  width: var(--space);
+  background: url("../img/bg.png");
+  color: $theme-color;
+}
