@@ -124,7 +124,7 @@ def test_commands_and_entities(project: Path) -> None:
     post = entities["Post"]
     assert (post.fqcn, post.table, post.line) == ("App\\Entity\\Post", "blog_post", 9)
     assert [(f.name, f.type, f.primary, f.nullable) for f in post.fields] == [
-        ("id", "integer", True, True),
+        ("id", "integer", True, False),
         ("title", "string", False, False),
         ("body", "text", False, True),
         ("publishedAt", "datetime_immutable", False, False),

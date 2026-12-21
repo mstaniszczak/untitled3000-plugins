@@ -79,6 +79,8 @@ class Relation:
     name: str  # the property
     target: str  # short class name
     owning: bool = True  # False: the inverse side (mappedBy)
+    target_fqcn: str = ""  # the target's full name when it can be told from the imports
+    nullable: bool = False  # a ManyToOne / OneToOne whose join column may be NULL
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,14 +448,26 @@ def _column_type(attr: php.Attribute, declared: str) -> str:
     return _PHP_TYPES.get(base, base or "string")
 
 
+def _qualify(name: str, namespace: str, uses: dict[str, str]) -> str:
+    """The full name of the class ``name`` as written in a file of ``namespace``."""
+    if name.startswith("\\"):
+        return name[1:]
+    head, _, rest = name.partition("\\")
+    if head in uses:
+        return f"{uses[head]}\\{rest}" if rest else uses[head]
+    return f"{namespace}\\{name}" if namespace else name
+
+
 def entities_in(text: str, file: str = "") -> list[Entity]:
     if "Entity" not in text or "#[" not in text:
         return []
     namespace = php.namespace_of(text)
+    uses = php.uses_of(text)
     found: dict[str, dict[str, object]] = {}
     order: list[str] = []
+    tables: dict[str, str] = {}  # a #[Table] may come before or after #[Entity]
     current = ""
-    marks: dict[str, set[str]] = {}  # property → {"id"}
+    marks: dict[str, set[str]] = {}  # property -> {"id", "joined_not_null"}
     for attr in php.attributes(text):
         target = attr.target
         if target.kind == "class":
@@ -461,13 +475,12 @@ def entities_in(text: str, file: str = "") -> list[Entity]:
             if attr.short in ("Entity", "MappedSuperclass", "Embeddable"):
                 found[current] = {
                     "line": php.line_of(text, attr.offset),
-                    "table": "",
                     "fields": [],
                     "relations": [],
                 }
                 order.append(current)
-            elif attr.short == "Table" and current in found:
-                found[current]["table"] = php.string(attr.get("name", 0)) or ""
+            elif attr.short == "Table":
+                tables[current] = php.string(attr.get("name", 0)) or ""
             continue
         if target.kind != "property" or current not in found:
             continue
@@ -475,16 +488,24 @@ def entities_in(text: str, file: str = "") -> list[Entity]:
         key = f"{current}.{target.name}"
         if attr.short == "Id":
             marks.setdefault(key, set()).add("id")
+        elif attr.short == "JoinColumn":
+            # a join column is nullable unless it says nullable: false
+            raw = attr.get("nullable")
+            if raw is not None and raw.strip().lower() == "false":
+                marks.setdefault(key, set()).add("joined_not_null")
         elif attr.short == "Column":
-            nullable = php.boolean(attr.get("nullable")) or target.type.startswith("?")
+            # Doctrine makes a column NOT NULL unless it says nullable: true; the PHP type
+            # (?string) says nothing about the column
+            nullable = php.boolean(attr.get("nullable"))
             entry["fields"].append((target.name, _column_type(attr, target.type), nullable, key))  # type: ignore[union-attr]
         elif attr.short in _RELATIONS:
             raw_target = php.class_name(attr.get("targetEntity", 0))
             declared = target.type.lstrip("?").split("|")[0]
-            name = (raw_target or declared).rsplit("\\", 1)[-1]
+            written = raw_target or declared
+            name = written.rsplit("\\", 1)[-1]
             if name and name not in ("Collection", "array", "iterable"):
                 owning = attr.get("mappedBy") is None
-                entry["relations"].append(Relation(attr.short, target.name, name, owning))  # type: ignore[union-attr]
+                entry["relations"].append((attr.short, target.name, name, owning, written, key))  # type: ignore[union-attr]
     out: list[Entity] = []
     for name in order:
         entry = found[name]
@@ -492,15 +513,28 @@ def entities_in(text: str, file: str = "") -> list[Entity]:
             Field(n, t, "id" in marks.get(key, ()), nullable)
             for n, t, nullable, key in entry["fields"]  # type: ignore[union-attr]
         )
+        relations = tuple(
+            Relation(
+                kind,
+                prop,
+                short,
+                owning,
+                _qualify(written, namespace, uses),
+                kind in ("ManyToOne", "OneToOne")
+                and owning
+                and "joined_not_null" not in marks.get(key, ()),
+            )
+            for kind, prop, short, owning, written, key in entry["relations"]  # type: ignore[union-attr]
+        )
         out.append(
             Entity(
                 name=name,
                 fqcn=f"{namespace}\\{name}" if namespace else name,
                 file=file,
                 line=int(entry["line"]),  # type: ignore[call-overload]
-                table=str(entry["table"]),
+                table=tables.get(name, ""),
                 fields=fields,
-                relations=tuple(entry["relations"]),  # type: ignore[arg-type]
+                relations=relations,
             )
         )
     return out

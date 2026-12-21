@@ -82,3 +82,52 @@ def test_a_php_path_with_a_space(demo: Path, tmp_path: Path) -> None:
         timeout=120,
     )
     assert console.parse_commands(out)
+
+
+def _columns(sql: str) -> dict[str, dict[str, bool]]:
+    """table -> column -> NOT NULL, from ``doctrine:schema:create --dump-sql`` (SQLite)."""
+    import re
+
+    out: dict[str, dict[str, bool]] = {}
+    for line in sql.splitlines():
+        m0 = re.match(r"CREATE TABLE (\w+) \((.*)\);?\s*$", line)
+        if m0 is None:
+            continue
+        table, body = m0.groups()
+        cols: dict[str, bool] = {}
+        for part in re.split(r",\s*(?![^()]*\))", body):
+            m = re.match(r"(\w+) [A-Z]", part.strip())
+            if m and not part.strip().startswith(("CONSTRAINT", "PRIMARY")):
+                cols[m.group(1)] = "NOT NULL" in part
+        out[table] = cols
+    return out
+
+
+def test_entity_nullability_equals_the_schema_doctrine_dumps(demo: Path) -> None:
+    import re
+
+    sql = console.run(
+        [PHP], "bin/console", ["doctrine:schema:create", "--dump-sql"], cwd=demo, timeout=120
+    )
+    schema = _columns(sql)
+    entities = scan.read_entities(demo, scan.Psr4.read(demo), listing(demo))
+    assert entities
+
+    def snake(name: str) -> str:
+        return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+    checked = 0
+    for e in entities:
+        columns = schema.get(e.table)
+        if columns is None:
+            continue
+        for f in e.fields:
+            if f.primary or snake(f.name) not in columns:
+                continue
+            assert columns[snake(f.name)] == (not f.nullable), (e.name, f.name)
+            checked += 1
+        for r in e.relations:
+            if r.kind == "ManyToOne" and r.owning and f"{snake(r.name)}_id" in columns:
+                assert columns[f"{snake(r.name)}_id"] == (not r.nullable), (e.name, r.name)
+                checked += 1
+    assert checked >= 10
