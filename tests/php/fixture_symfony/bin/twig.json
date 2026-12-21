@@ -1,0 +1,41 @@
+{
+ "functions": {
+  "path": [
+   "name",
+   "parameters = []",
+   "relative = false"
+  ],
+  "url": [
+   "name",
+   "parameters = []",
+   "schemeRelative = false"
+  ],
+  "parent": null,
+  "block": null
+ },
+ "filters": {
+  "date": [
+   "format = null",
+   "timezone = null"
+  ],
+  "date_modify": [
+   "modifier"
+  ],
+  "format": [
+   "values"
+  ]
+ },
+ "tests": [
+  "even",
+  "odd",
+  "defined"
+ ],
+ "globals": {
+  "app": {}
+ },
+ "loader_paths": {
+  "(None)": [
+   "/templates"
+  ]
+ }
+}
