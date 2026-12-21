@@ -36,16 +36,16 @@ CONSOLE = (
 )
 
 
-def make_home(tmp_path: Path) -> Path:
+def make_home(tmp_path: Path, packs: tuple[str, ...] = ("symfony_map", "php")) -> Path:
     home = tmp_path / "home"
     plugins = home / "data" / "plugins"
     plugins.mkdir(parents=True)
-    for name in ("symfony_map", "php"):
+    for name in packs:
         shutil.copytree(
             REPO / name, plugins / name, ignore=shutil.ignore_patterns("__pycache__", "tests")
         )
     (home / "data" / "plugins.json").write_text(
-        json.dumps({"symfony_map": {"enabled": True}, "php": {"enabled": True}})
+        json.dumps({name: {"enabled": True} for name in packs})
     )
     (home / "config").mkdir(exist_ok=True)
     (home / "config" / "settings.jsonc").write_text(
@@ -206,3 +206,37 @@ def test_the_entity_diagram(frame: tuple[Any, Path]) -> None:
         lambda: (v := editor.active_view()) is not None and "erDiagram" in v.GetText(), TIMEOUT
     )
     assert "Post" in editor.active_view().GetText()
+
+
+@pytest.fixture
+def bare_home(tmp_path: Path) -> Path:
+    return make_home(tmp_path, ("symfony_map",))
+
+
+def test_without_the_php_pack_commands_and_html_still_work(
+    bare_home: Path, tmp_path: Path, u3k: Any
+) -> None:
+    """No ``php`` pack: there is no PHP or Twig syntax, so those files do not activate the
+    plugin, but its commands (a contributed command is always an activation) and the HTML
+    files (Stimulus attributes) work."""
+    root = make_project(tmp_path)
+    host = u3k.app.plugins
+    host.start(defer=False)
+    try:
+        u3k.open_folder(root)
+        assert pump(lambda: u3k.project_root == root.resolve(), timeout=TIMEOUT)
+        assert MODULE not in sys.modules  # nothing has activated it yet
+        open_file(u3k, root / "config" / "routes.yaml")
+        assert u3k.run_command("symfony_map.refresh")  # a command: activates it
+        assert pump(lambda: MODULE in sys.modules, timeout=TIMEOUT)
+        assert u3k.run_command("symfony_map.toggle_routes_pane")
+        assert pump(lambda: (p := plugin().projects.get(root.resolve())) and p.routes, TIMEOUT)
+        view = open_file(
+            u3k, root / "templates" / "x.html", '<div data-controller="hello"></div>\n'
+        )
+        f12(u3k, view, "hello")
+        assert pump(lambda: arrived(u3k, root / "assets/controllers/hello_controller.js"), TIMEOUT)
+    finally:
+        host.shutdown()
+        for mod in [m for m in sys.modules if m.startswith("u3k_plugins")]:
+            del sys.modules[mod]
