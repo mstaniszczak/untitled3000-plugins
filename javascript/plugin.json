@@ -1,0 +1,39 @@
+{
+  "name": "javascript",
+  "display_name": "JavaScript and Node.js debugging",
+  "version": "0.1.0",
+  "description": "JavaScript (and TypeScript that Node runs) as a language pack: debugging with Node.js (run the current script, or attach to a process started with --inspect), and go to definition across the project's modules without a language server.",
+  "author": "bstaniszczak",
+  "entry": "main:activate",
+  "min_editor_version": "0.10.0",
+  "contributes": {
+    "debuggers": [
+      {
+        "type": "node",
+        "label": "Node.js",
+        "adapter_id": "node",
+        "command": ["${python}", "-I", "${plugin_dir}/node_bridge.py"],
+        "languages": ["javascript"],
+        "project_markers": ["package.json"],
+        "install_hint": "the Node.js debugger needs Python (bundled with the editor) and Node.js 18 or newer - see the javascript pack's README",
+        "launch_templates": [
+          {"name": "Node.js: Current File", "program": "${file}", "cwd": "${workspaceFolder}"},
+          {"name": "Node.js: Attach to Process", "request": "attach", "port": 9229}
+        ],
+        "starter_file": "starter.jsonc",
+        "hooks": {"start": "debug:adapter_start"}
+      }
+    ],
+    "settings": {
+      "debug.node_executable": {
+        "default": "",
+        "scope": "machine",
+        "description": "the Node.js the debugger runs scripts with (e.g. \"C:/Program Files/nodejs/node.exe\", a space in the path is fine); empty = node on PATH. The launch key \"runtimeExecutable\" wins. Needs Node.js 18 or newer. Not used when attaching"
+      },
+      "builtin_definitions": {
+        "default": true,
+        "description": "go to definition (F12, Ctrl+click) in JavaScript and TypeScript files without a language server: the module an import / require names, and what an imported or declared name is; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+      }
+    }
+  }
+}
