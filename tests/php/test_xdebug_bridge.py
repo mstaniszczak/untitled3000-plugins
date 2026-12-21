@@ -26,9 +26,9 @@ WINDOWS = sys.platform == "win32"
 class Session:
     """One adapter in listen mode, with the project it debugs."""
 
-    def __init__(self, root: Path, **launch: Any) -> None:
+    def __init__(self, root: Path, env: dict[str, str] | None = None, **launch: Any) -> None:
         self.root = root
-        self.client = DapClient()
+        self.client = DapClient(env)
         self.client.request("initialize", adapterID="php")
         arguments: dict[str, Any] = {
             "request": "launch",
@@ -39,8 +39,12 @@ class Session:
         }
         self.client.request("launch", **arguments)
         self.client.event("initialized")
-        self.port = 0
         self.script = root / "src" / "demo.php"
+        self.port = self.listening_port()
+
+    def listening_port(self) -> int:
+        match = re.search(r"on [\d.:]+:(\d+)\. Start PHP", self.client.output())
+        return int(match.group(1)) if match else 0
 
     def configure(self, *lines: int, **bp: object) -> None:
         self.client.request(
@@ -49,8 +53,6 @@ class Session:
             breakpoints=[{"line": n, **bp} for n in lines],
         )
         self.client.request("configurationDone")
-        out = self.client.output()
-        self.port = int(re.search(r"on 127\.0\.0\.1:(\d+)", out).group(1))  # type: ignore[union-attr]
 
     def uri(self, path: Path | None = None) -> str:
         return paths.path_to_uri(paths.clean(str(path or self.script)))
@@ -75,8 +77,8 @@ def root(tmp_path: Path) -> Path:
 def session(root: Path) -> Iterator[Session]:
     sessions: list[Session] = []
 
-    def make(**launch: object) -> Session:
-        s = Session(root, **launch)
+    def make(env: dict[str, str] | None = None, **launch: Any) -> Session:
+        s = Session(root, env, **launch)
         sessions.append(s)
         return s
 
@@ -305,9 +307,9 @@ def test_a_declared_length_over_the_limit_is_refused_before_the_data_comes(sessi
     s.configure()
     bad = s.connect()
     bad.next_command("run")
-    bad.send_raw(b"16777217\0<response")
+    bad.send_raw(b"4194305\0<response")
     assert bad.closed.wait(15)
-    assert "16777217" in _wait_output(s, "16777217")
+    assert "4194305" in _wait_output(s, "4194305")
 
 
 @pytest.mark.parametrize(
@@ -524,6 +526,7 @@ class Launched:
         self.report = tmp_path / "report.json"
         self.root = root
         self.script = root / "src" / "demo.php"
+        hostname = env.pop("_hostname", None)
         self.client = DapClient()
         self.client.request("initialize")
         self.client.request(
@@ -536,6 +539,7 @@ class Launched:
             runtimeExecutable=sys.executable,
             runtimeArgs=[str(FAKE_PHP)],
             env={"FAKE_REPORT": str(self.report), "KEPT": "1", "GONE": None, **env},
+            hostname=hostname,
         )
         self.client.event("initialized")
 
@@ -651,3 +655,263 @@ def test_killing_the_adapter_takes_php_and_its_children_with_it(launched) -> Non
     data = run.report_data()
     run.client.proc.kill()  # the editor ends the adapter without letting it clean up
     assert _gone(data["pid"]) and _gone(data["child"])
+
+
+# == review round: environment, limits, deadlines, defensive parsing ==========================
+def test_the_probe_runs_quiet_whatever_the_sessions_environment_says(launched) -> None:
+    """XDEBUG_MODE / XDEBUG_CONFIG / XDEBUG_SESSION of the environment (and php.ini's
+    start_with_request) would make the probe connect to the adapter as a ghost request."""
+    run = launched(
+        FAKE_MODE="stop", XDEBUG_MODE="debug", XDEBUG_SESSION="1", XDEBUG_CONFIG="client_port=1"
+    )
+    run.start()
+    stopped = run.client.event("stopped")
+    assert not Path(str(run.report) + ".probe").exists()  # the probe saw a quiet environment
+    run.client.request("continue", threadId=stopped["threadId"])
+    run.client.event("terminated")
+
+
+def test_a_bare_php_name_is_refused(launched) -> None:
+    run = launched()
+    run.client.request("setBreakpoints", source={"path": str(run.script)}, breakpoints=[])
+    # a launch whose runtimeExecutable is not a full path: the pack's hook always makes it one
+    other = DapClient()
+    try:
+        other.request("initialize")
+        other.request("launch", program=str(run.script), runtimeExecutable="php", port=0)
+        failed = other.request("configurationDone", ok=False)
+        assert "full path" in failed["message"]
+    finally:
+        other.close()
+
+
+@pytest.mark.skipif(not WINDOWS, reason="taskkill is Windows only")
+def test_taskkill_is_started_by_its_full_system_path(tmp_path, monkeypatch) -> None:
+    import asyncio
+
+    from php.xdebug import procs
+
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    (tmp_path / "taskkill.exe").write_bytes(b"not a program")  # planted in the "project"
+    monkeypatch.chdir(tmp_path)
+    started: list[str] = []
+    real = asyncio.create_subprocess_exec
+
+    async def record(*argv: str, **kw: Any) -> Any:
+        started.append(argv[0])
+        return await real(*argv, **kw)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", record)
+
+    async def go() -> None:
+        proc = await procs.spawn(
+            [sys.executable, "-c", "import time; time.sleep(60)"], None, os.environ
+        )
+        await procs.kill_tree(proc)
+
+    asyncio.run(go())
+    taskkill = [a for a in started if "taskkill" in a.lower()]
+    assert taskkill and all(os.path.isabs(a) for a in taskkill)
+    assert taskkill[0].lower().endswith("system32\\taskkill.exe")
+
+
+@pytest.mark.skipif(not WINDOWS, reason="taskkill is Windows only")
+def test_the_hooks_kill_tree_uses_the_full_path_too(tmp_path, monkeypatch) -> None:
+    import subprocess
+
+    from php import hooks
+
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    monkeypatch.chdir(tmp_path)
+    seen: list[list[str]] = []
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.append(argv) or real(argv, **kw))
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    hooks._kill_tree(proc)
+    proc.wait(timeout=10)
+    assert os.path.isabs(seen[0][0]) and seen[0][0].lower().endswith("taskkill.exe")
+
+
+def test_a_request_before_configuration_done_waits_for_the_breakpoints(session) -> None:
+    s = session()
+    peer = s.connect()  # the script is faster than the editor
+    time.sleep(0.3)
+    assert peer.seen == []  # held: not even the features are set yet
+    s.configure(3)
+    names = []
+    while not names or names[-1] != "run":
+        names.append(peer.next_command().name)
+    assert "breakpoint_set" in names  # the breakpoints are set before the script goes on
+
+
+def test_the_first_packet_has_one_overall_deadline(session) -> None:
+    s = session(env=dict(os.environ, PHP_XDEBUG_INIT_SECONDS="1"))
+    s.configure()
+    peer = FakeXdebug(s.port, s.uri(), init=False)
+    data = init_packet(s.uri())
+    started = time.monotonic()
+    for byte in data:  # a byte every 0.3 s: each read is in time, the whole is not
+        if peer.closed.is_set():
+            break
+        try:
+            peer.send_raw(bytes([byte]))
+        except OSError:
+            break
+        time.sleep(0.3)
+    assert peer.closed.wait(10) and time.monotonic() - started < 8
+    assert "no <init> in time" in _wait_output(s, "no <init> in time")
+
+
+def test_a_setup_that_is_never_answered_ends_the_connection(session) -> None:
+    s = session(env=dict(os.environ, PHP_XDEBUG_SETUP_SECONDS="1"))
+    s.configure()
+    peer = s.connect()
+    peer.handlers.pop("feature_set")
+    assert peer.closed.wait(10)
+
+
+def test_a_long_script_name_is_cut_in_the_thread_name(session) -> None:
+    s = session()
+    s.configure()
+    peer = FakeXdebug(s.port, "file:///srv/" + "n" * 5000 + ".php")
+    peer.next_command("run")
+    name = s.client.request("threads")["threads"][0]["name"]
+    assert len(name) < 100
+
+
+def test_malformed_peer_data_drops_the_connection_or_the_frame_only(session) -> None:
+    s = session()
+    s.configure()
+    peer = s.connect()
+    peer.handlers["stack_get"] = lambda c: (
+        '<stack level="x" filename="file:///a.php" lineno="1" where="bad"/>'
+        '<stack level="1" filename="file:///a.php" lineno="y" where="bad"/>'
+        f'<stack level="2" filename="file://[::1" lineno="4" where="odd"/>'
+        f'<stack level="3" filename="{s.uri()}" lineno="5" where="good"/>'
+    )
+    _, thread = _run_to_break(s, peer)
+    frames = s.client.request("stackTrace", threadId=thread)["stackFrames"]
+    assert [f["name"] for f in frames] == ["odd", "good"]  # a bad frame is skipped
+    assert "path" not in frames[0]["source"]
+    again = s.connect()
+    again.next_command("run")
+    again.send_raw(packet('<response command="run" transaction_id="²"/>'))
+    assert again.closed.wait(15)
+    assert "dropped" in _wait_output(s, "dropped")
+    assert not [t for t in s.client.request("threads")["threads"] if t["name"].startswith("?")]
+
+
+def test_a_hover_never_runs_code_but_watch_and_console_may(session) -> None:
+    s = session()
+    s.configure()
+    peer = s.connect()
+    _frames(peer, s, ("f", 3, None))
+    peer.handlers["property_get"] = lambda c: '<error code="300"><message>no such</message></error>'
+    peer.handlers["eval"] = lambda c: prop("", "int", "1")
+    _, thread = _run_to_break(s, peer)
+    frame = s.client.request("stackTrace", threadId=thread)["stackFrames"][0]["id"]
+    with pytest.raises(DapError):
+        s.client.request("evaluate", expression="$o->magic", frameId=frame, context="hover")
+    assert "eval" not in [c.name for c in peer.seen]
+    got = s.client.request("evaluate", expression="$o->magic", frameId=frame, context="watch")
+    assert got["result"] == "1" and "eval" in [c.name for c in peer.seen]
+
+
+def test_a_frame_handle_is_not_a_variables_reference(session) -> None:
+    s = session()
+    s.configure()
+    peer = s.connect()
+    _frames(peer, s, ("f", 3, None))
+    _, thread = _run_to_break(s, peer)
+    frame = s.client.request("stackTrace", threadId=thread)["stackFrames"][0]["id"]
+    with pytest.raises(DapError, match="members"):
+        s.client.request("variables", variablesReference=frame)
+
+
+def test_breakpoint_changes_for_a_script_that_just_ended_are_not_errors(session) -> None:
+    s = session()
+    s.configure(3)
+    peer = s.connect()
+    _frames(peer, s, ("f", 3, None))
+    _run_to_break(s, peer)
+    peer.close()
+    for _ in range(5):
+        s.client.request(
+            "setBreakpoints", source={"path": str(s.script)}, breakpoints=[{"line": 4}]
+        )
+    s.client.request("disconnect")
+    s.client.proc.wait(timeout=20)
+    time.sleep(0.2)
+    assert b"Traceback" not in s.client.stderr
+
+
+def test_at_most_64_connections_are_held(session) -> None:
+    s = session()
+    s.configure()
+    held = [FakeXdebug(s.port, s.uri(), init=False) for _ in range(64)]
+    time.sleep(0.5)
+    extra = FakeXdebug(s.port, s.uri(), init=False)
+    assert extra.closed.wait(15)
+    assert "refused" in _wait_output(s, "refused")
+    assert not any(h.closed.is_set() for h in held)
+    for h in held:
+        h.close()
+
+
+def test_listening_on_every_interface_still_tells_php_to_use_loopback(session) -> None:
+    s = session(hostname="0.0.0.0")
+    s.configure()
+    assert "0.0.0.0" in s.client.output() and "client_host=127.0.0.1" in s.client.output()
+    socket.create_connection(("127.0.0.1", s.port), timeout=5).close()
+
+
+def test_localhost_is_one_address_and_php_gets_exactly_that_one(launched) -> None:
+    run = launched(FAKE_MODE="stop", _hostname="localhost")
+    run.start()
+    run.client.event("stopped")
+    flags = run.report_data()["argv"]
+    assert "-dxdebug.client_host=127.0.0.1" in flags  # IPv4 first, never "localhost"
+
+
+@pytest.mark.skipif(not WINDOWS, reason="SO_EXCLUSIVEADDRUSE is Windows only")
+def test_nobody_can_share_the_port_on_windows(session) -> None:
+    s = session()
+    s.configure()
+    other = socket.socket()
+    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # lets a program steal a port
+    try:
+        with pytest.raises(OSError):
+            other.bind(("127.0.0.1", s.port))
+    finally:
+        other.close()
+
+
+def test_configuration_done_does_not_hold_up_disconnect(launched) -> None:
+    run = launched(FAKE_PROBE_SLEEP="30")
+    run.client.request("setBreakpoints", source={"path": str(run.script)}, breakpoints=[])
+    run.client.send("configurationDone")  # the probe takes 30 s
+    time.sleep(1)
+    started = time.monotonic()
+    run.client.send("disconnect")
+    assert run.client.proc.wait(timeout=20) == 0
+    assert time.monotonic() - started < 15
+    assert not run.report.exists()  # PHP was never started
+
+
+# == limits of DBGp packets ====================================================================
+def test_packets_and_what_they_hold_are_bounded() -> None:
+    from php.xdebug import dbgp
+
+    assert dbgp.MAX_PACKET_BYTES <= 16 * 1024 * 1024
+    many = "<r>" + "<a/>" * (dbgp.MAX_ELEMENTS + 1) + "</r>"
+    with pytest.raises(dbgp.PacketTooLarge, match="elements"):
+        dbgp.PacketParser().feed(packet(many))
+    budget = dbgp.Budget(limit=100)
+    one, two = dbgp.PacketParser(budget), dbgp.PacketParser(budget)
+    assert one.feed(b"500\0" + b"x" * 60) == []  # a packet that is still arriving
+    with pytest.raises(dbgp.PacketTooLarge, match="at once"):
+        two.feed(b"500\0" + b"x" * 60)
+    assert budget.used == 64
+    one.release()
+    assert budget.used == 0
+    assert two.feed(b"500\0" + b"x" * 60) == []  # room again

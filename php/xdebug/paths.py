@@ -73,7 +73,10 @@ def path_to_uri(path: str) -> str:
 def uri_to_path(uri: str) -> str:
     """The remote path of a ``file://`` URI (forward slashes; a Windows drive without the
     leading slash); other URIs (``dbgp://``, ``xdebug://``) unchanged."""
-    parts = urlsplit(uri)
+    try:
+        parts = urlsplit(uri)
+    except ValueError:  # "file://[::1": not a URI at all
+        return uri
     if parts.scheme.lower() != "file":
         return uri
     path = unquote(parts.path)

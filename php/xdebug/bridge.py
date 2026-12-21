@@ -25,6 +25,7 @@ import codecs
 import contextlib
 import os
 import re
+import socket
 import xml.etree.ElementTree as ET
 from typing import Any
 
@@ -35,11 +36,21 @@ from .session import Connection, LineBreakpoint
 
 DEFAULT_PORT = 9003
 MAX_CHILDREN = 100  # per page
+#: Xdebug's ``max_data`` (characters of a string value): 2048 keeps a stop with hundreds of big
+#: locals well below the packet limit
+MAX_DATA = 2048
 MAX_PAGES = 20
 #: Xdebug connections held at once (one per script run / request in flight); more are refused
 MAX_CONNECTIONS = 64
 #: how long a new connection may take to send its ``<init>`` packet
-INIT_SECONDS = 10.0
+INIT_SECONDS = float(os.environ.get("PHP_XDEBUG_INIT_SECONDS", "10"))
+#: how long the setup of a new connection (features, breakpoints) may take in all
+SETUP_SECONDS = float(os.environ.get("PHP_XDEBUG_SETUP_SECONDS", "30"))
+#: a request that arrives before the editor's ``configurationDone`` waits (at most) this long
+#: for the breakpoints
+HOLD_SECONDS = 30.0
+#: the longest thread name taken from a peer
+MAX_NAME = 64
 #: what Xdebug can break on besides lines (``breakpoint_set -t exception -x <name>``)
 EXCEPTION_FILTERS = (
     ("Error", "Errors", True),
@@ -91,6 +102,9 @@ class PhpBridge(DapServer):
         self._handles: dict[int, tuple[Any, ...]] = {}
         self._terminated = False
         self._stopping = False
+        self._configured = asyncio.Event()
+        self._starting: asyncio.Task[None] | None = None
+        self.budget = dbgp.Budget()
 
     # -- handles (frames, scopes, values), valid until the thread runs again --------------
     def _ref(self, *value: Any) -> int:
@@ -154,12 +168,14 @@ class PhpBridge(DapServer):
         self.args = args
         self.map = paths.PathMap.from_launch(args.get("pathMappings"))
         program = args.get("program")
-        self.host = str(args.get("hostname") or "127.0.0.1")
+        self.host = str(args.get("hostname") or "127.0.0.1")  # None / "" = loopback
         port = args.get("port")
         if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
             port = 0 if program else DEFAULT_PORT
         try:
-            self.server = await asyncio.start_server(self._connected, self.host, port)
+            sock = _listening_socket(self.host, port)
+            self.host = sock.getsockname()[0]  # the one address it listens on
+            self.server = await asyncio.start_server(self._connected, sock=sock)
         except OSError as e:
             raise DapFailure(
                 f"cannot listen for Xdebug on {self.host}:{port}: {e.strerror or e} - is another "
@@ -184,12 +200,21 @@ class PhpBridge(DapServer):
         return "127.0.0.1" if self.host in _NO_HOST else self.host
 
     async def on_configurationDone(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._configured.set()  # the breakpoints are in: held requests may go on
         if self.args.get("program"):
-            await self._start_php()
+            self._starting = self.spawn(self._start_php())
+            try:
+                await self._starting
+            except asyncio.CancelledError:
+                raise DapFailure("the session was ended before PHP started") from None
+            finally:
+                self._starting = None
         return {}
 
     # -- the script the bridge runs -------------------------------------------------------
-    def _environment(self) -> dict[str, str]:
+    def _environment(self, *, probe: bool = False) -> dict[str, str]:
+        """The environment of PHP. The probe's is quiet: whatever Xdebug settings the session's
+        environment or php.ini carry, it must not connect to the bridge as a request."""
         env = dict(os.environ)
         names = {k.upper(): k for k in env} if procs.WINDOWS else {k: k for k in env}
 
@@ -204,7 +229,11 @@ class PhpBridge(DapServer):
         given = given if isinstance(given, dict) else {}
         for k, v in given.items():
             put(str(k), None if v is None else str(v))
-        if not self.args.get("noDebug"):
+        if probe:
+            put("XDEBUG_MODE", "off")
+            for name in ("XDEBUG_CONFIG", "XDEBUG_SESSION", "XDEBUG_TRIGGER"):
+                put(name, None)
+        elif not self.args.get("noDebug"):
             # an XDEBUG_MODE / XDEBUG_CONFIG of the environment wins over -d: set ours
             put("XDEBUG_MODE", "debug")
             if "XDEBUG_CONFIG" not in given:
@@ -213,7 +242,7 @@ class PhpBridge(DapServer):
 
     def _php_argv(self) -> list[str]:
         a = self.args
-        argv = [str(a.get("runtimeExecutable") or "php")]
+        argv = [str(a.get("runtimeExecutable") or "")]
         argv += [str(x) for x in a.get("runtimeArgs") or []]
         if not a.get("noDebug"):
             argv += [
@@ -225,14 +254,14 @@ class PhpBridge(DapServer):
         argv += [str(a["program"]), *[str(x) for x in a.get("args") or []]]
         return argv
 
-    async def _probe_xdebug(self, php: str, env: dict[str, str]) -> None:
+    async def _probe_xdebug(self, php: str) -> None:
         """A PHP without Xdebug 3 would run the script to its end without ever stopping: say so
         before starting it."""
         code = "echo extension_loaded('xdebug') ? phpversion('xdebug') : '';"
         probe = [php, *[str(x) for x in self.args.get("runtimeArgs") or []]]
-        probe += ["-dxdebug.mode=off", "-r", code]
+        probe += ["-dxdebug.mode=off", "-dxdebug.start_with_request=no", "-r", code]
         try:
-            status, out = await asyncio.to_thread(procs.run_quietly, probe, env, 20.0)
+            status, out = await procs.run_quietly(probe, self._environment(probe=True), 20.0)
         except OSError as e:
             raise DapFailure(f"cannot start {php}: {e.strerror or e}") from None
         version = out.strip()
@@ -243,9 +272,13 @@ class PhpBridge(DapServer):
         a = self.args
         env = self._environment()
         argv = self._php_argv()
+        if not os.path.isabs(argv[0]):  # a bare name would be searched in the project first
+            raise DapFailure("runtimeExecutable must be the full path of php (the pack finds it)")
         procs.kill_with_bridge()  # PHP and what it starts die with the bridge (Windows)
         if not a.get("noDebug"):
-            await self._probe_xdebug(argv[0], env)
+            await self._probe_xdebug(argv[0])
+        if self._stopping:
+            raise DapFailure("the session was ended before PHP started")
         try:
             self.process = await procs.spawn(argv, a.get("cwd") or None, env)
         except OSError as e:
@@ -299,6 +332,9 @@ class PhpBridge(DapServer):
         bridge started is ended, a web request goes on without the debugger) and end PHP and
         its children if the bridge started them."""
         self._stopping = True
+        self._configured.set()
+        if self._starting is not None:
+            self._starting.cancel()
         if self.server is not None:
             self.server.close()
             self.server = None
@@ -325,16 +361,16 @@ class PhpBridge(DapServer):
         self.sockets.add(writer)
         self._ids += 1
         conn = Connection(self._ids, writer)
-        parser = dbgp.PacketParser()
+        parser = dbgp.PacketParser(self.budget)
+        deadline = asyncio.get_running_loop().time() + INIT_SECONDS  # for the first packet
         try:
             first = True
             while conn.state != "ended":
                 try:
-                    data = await asyncio.wait_for(
-                        reader.read(65536), INIT_SECONDS if first else None
-                    )
+                    left = max(deadline - asyncio.get_running_loop().time(), 0.0)
+                    data = await asyncio.wait_for(reader.read(65536), left if first else None)
                 except TimeoutError:
-                    self.output("Xdebug connection dropped: it sent nothing\n")
+                    self.output("Xdebug connection dropped: it sent no <init> in time\n")
                     break
                 if not data:
                     break
@@ -342,12 +378,16 @@ class PhpBridge(DapServer):
                     if first and packet.tag != "init":
                         raise dbgp.ProtocolError("it does not start with <init>")
                     first = False
-                    self._packet(conn, packet)
+                    try:
+                        self._packet(conn, packet)
+                    except (ValueError, KeyError, TypeError):
+                        raise dbgp.ProtocolError("a packet with unusable values") from None
         except dbgp.ProtocolError as e:
             self.output(f"Xdebug connection dropped: {e}\n")
         except (ConnectionError, OSError):
             pass
         finally:
+            parser.release()
             self._ended(conn)
             self.sockets.discard(writer)
 
@@ -355,13 +395,16 @@ class PhpBridge(DapServer):
         if packet.tag == "init":
             if conn.id in self.connections:
                 return  # a second <init> on one connection: ignored
-            conn.name = os.path.basename(paths.uri_to_path(packet.get("fileuri", ""))) or "PHP"
+            name = os.path.basename(paths.uri_to_path(packet.get("fileuri", "")))
+            conn.name = (name or "PHP")[:MAX_NAME]
             self.connections[conn.id] = conn
             self.ever_connected = True
             self.spawn(self._begin(conn))
         elif packet.tag == "response":
             tid = packet.get("transaction_id", "")
-            fut = conn.pending.pop(int(tid), None) if tid.isdigit() else None
+            if not (tid.isascii() and tid.isdigit()):
+                raise ValueError("a response without a transaction number")
+            fut = conn.pending.pop(int(tid), None)
             if fut is not None and not fut.done():
                 fut.set_result(packet)
         elif packet.tag == "stream":
@@ -371,7 +414,7 @@ class PhpBridge(DapServer):
             bp = packet.find("breakpoint")
             dap_id = conn.dap_ids.get(bp.get("id", "")) if bp is not None else None
             lineno = bp.get("lineno", "") if bp is not None else ""
-            if dap_id is not None and lineno.isdigit():
+            if dap_id is not None and lineno.isascii() and lineno.isdigit():
                 self.event(
                     "breakpoint",
                     {
@@ -392,24 +435,36 @@ class PhpBridge(DapServer):
             self.event("thread", {"reason": "exited", "threadId": conn.id})
 
     async def _begin(self, conn: Connection) -> None:
-        settings: dict[str, Any] = {"max_children": MAX_CHILDREN, "max_data": 8192, "max_depth": 1}
-        custom = self.args.get("xdebugSettings")
-        if isinstance(custom, dict):
-            settings.update({str(k): v for k, v in custom.items()})
+        """Set a new connection up (within :data:`SETUP_SECONDS`), then let the script go."""
         try:
-            for name, value in {**settings, "resolved_breakpoints": 1, "notify_ok": 1}.items():
-                with contextlib.suppress(DbgpError):  # an older Xdebug without the feature
-                    await conn.send("feature_set", {"n": name, "v": value})
-            self.event("thread", {"reason": "started", "threadId": conn.id})
-            await self._sync(conn)
-        except DapFailure:
-            self._ended(conn)  # the script ended before it was set up
+            await asyncio.wait_for(self._setup(conn), SETUP_SECONDS)
+        except (DapFailure, TimeoutError):
+            self._ended(conn)  # the script ended, or did not answer
+            return
+        if conn.state == "ended":
             return
         if self.args.get("stopOnEntry"):
             conn.entry = True
             self._resume(conn, "step_into")
         else:
             self._resume(conn, "run")
+
+    async def _setup(self, conn: Connection) -> None:
+        with contextlib.suppress(TimeoutError):  # the editor's breakpoints come first
+            await asyncio.wait_for(self._configured.wait(), HOLD_SECONDS)
+        settings: dict[str, Any] = {
+            "max_children": MAX_CHILDREN,
+            "max_data": MAX_DATA,
+            "max_depth": 1,
+        }
+        custom = self.args.get("xdebugSettings")
+        if isinstance(custom, dict):
+            settings.update({str(k): v for k, v in custom.items()})
+        for name, value in {**settings, "resolved_breakpoints": 1, "notify_ok": 1}.items():
+            with contextlib.suppress(DbgpError):  # an older Xdebug without the feature
+                await conn.send("feature_set", {"n": name, "v": value})
+        self.event("thread", {"reason": "started", "threadId": conn.id})
+        await self._sync(conn)
 
     # -- breakpoints --------------------------------------------------------------------
     @staticmethod
@@ -438,15 +493,20 @@ class PhpBridge(DapServer):
         self.breakpoints[self._key(path)] = (path, tuple(wanted))
         for conn in self.connections.values():
             if conn.state == "break":
-                self.spawn(self._sync(conn))
+                self.spawn(self._sync_quietly(conn))
         return {"breakpoints": [{"id": bp.id, "verified": True, "line": bp.line} for bp in wanted]}
 
     async def on_setExceptionBreakpoints(self, args: dict[str, Any]) -> dict[str, Any]:
         self.filters = tuple(str(f) for f in args.get("filters") or [])
         for conn in self.connections.values():
             if conn.state == "break":
-                self.spawn(self._sync(conn))
+                self.spawn(self._sync_quietly(conn))
         return {}
+
+    async def _sync_quietly(self, conn: Connection) -> None:
+        """:meth:`_sync` as a task: a script that ended meanwhile is not an error."""
+        with contextlib.suppress(DapFailure, DbgpError):
+            await self._sync(conn)
 
     async def _sync(self, conn: Connection) -> None:
         """Bring the connection's breakpoints in line with the editor's (only while the script
@@ -615,12 +675,16 @@ class PhpBridge(DapServer):
         resp = await conn.send("stack_get")
         frames: list[dict[str, Any]] = []
         for el in resp.findall("stack"):
-            level = int(el.get("level", "0") or 0)
+            try:  # one bad frame is not the whole stack
+                level = int(el.get("level", "0") or 0)
+                line = int(el.get("lineno", "0") or 0)
+            except ValueError:
+                continue
             frames.append(
                 {
                     "id": self._ref("frame", conn, level),
-                    "name": el.get("where") or "{main}",
-                    "line": int(el.get("lineno", "0") or 0),
+                    "name": (el.get("where") or "{main}")[:256],
+                    "line": line,
                     "column": 1,
                     "source": self._source(paths.uri_to_path(el.get("filename", ""))),
                 }
@@ -635,7 +699,10 @@ class PhpBridge(DapServer):
         resp = await conn.send("context_names", {"d": level})
         scopes: list[dict[str, Any]] = []
         for el in resp.findall("context"):
-            cid = int(el.get("id", "0") or 0)
+            try:
+                cid = int(el.get("id", "0") or 0)
+            except ValueError:
+                continue
             scope: dict[str, Any] = {
                 "name": el.get("name", f"Context {cid}"),
                 "variablesReference": self._ref("context", conn, level, cid),
@@ -660,6 +727,8 @@ class PhpBridge(DapServer):
 
     async def on_variables(self, args: dict[str, Any]) -> dict[str, Any]:
         handle = self._lookup(args.get("variablesReference"))
+        if handle[0] not in ("context", "property"):
+            raise DapFailure("not a value with members")
         kind, conn, level, cid = handle[:4]
         if kind == "context":
             resp = await conn.send("context_get", {"d": level, "c": cid})
@@ -687,7 +756,11 @@ class PhpBridge(DapServer):
                 break
         return out
 
-    async def _eval(self, conn: Connection, expression: str, level: int) -> Property:
+    async def _eval(
+        self, conn: Connection, expression: str, level: int, *, code: bool = True
+    ) -> Property:
+        """The value of ``expression``. ``code=False`` only reads a variable by name: nothing
+        is run (a hover must not call ``__get`` or a function)."""
         if conn.state != "break":
             raise DapFailure("the script is running")
         if VARIABLE.match(expression):
@@ -698,6 +771,8 @@ class PhpBridge(DapServer):
                 el = resp.find("property")
                 if el is not None:
                     return dbgp.parse_property(el)
+        if not code:
+            raise DapFailure("not a variable that can be read")
         resp = await conn.send("eval", None, expression)
         el = resp.find("property")
         if el is None:
@@ -718,7 +793,7 @@ class PhpBridge(DapServer):
         if args.get("context") == "hover" and not VARIABLE.match(expression):
             raise DapFailure("not a variable")  # a hover must not run code
         try:
-            prop = await self._eval(conn, expression, level)
+            prop = await self._eval(conn, expression, level, code=args.get("context") != "hover")
         except DbgpError as e:
             raise DapFailure(str(e)) from None
         # a named value can be paged like a variable; an eval result has what came with it
@@ -733,6 +808,29 @@ class PhpBridge(DapServer):
             raise DapFailure("not stopped on an exception")
         name, text = conn.exception
         return {"exceptionId": name, "description": text, "breakMode": "always"}
+
+
+def _listening_socket(host: str, port: int) -> socket.socket:
+    """A listening socket on exactly one address of ``host`` (``localhost`` is resolved, IPv4
+    first, and that address is the one Xdebug is told). On Windows nobody else can bind the port
+    while it is held: SO_REUSEADDR there lets another program share (and steal) it."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+    if not infos:
+        raise OSError(f"{host} has no address")
+    family, kind, proto, _, address = next((i for i in infos if i[0] == socket.AF_INET), infos[0])
+    sock = socket.socket(family, kind, proto)
+    try:
+        if procs.WINDOWS:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)  # type: ignore[attr-defined]
+        else:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(address)
+        sock.listen(128)
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        raise
+    return sock
 
 
 def _plain(prop: Property) -> str:

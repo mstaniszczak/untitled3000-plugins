@@ -20,6 +20,15 @@ from fake_dbgp import FakeXdebug
 
 args = sys.argv[1:]
 if "-r" in args:
+    quiet = os.environ.get("XDEBUG_MODE") == "off" and not any(
+        k in os.environ for k in ("XDEBUG_CONFIG", "XDEBUG_SESSION", "XDEBUG_TRIGGER")
+    )
+    if not quiet and "FAKE_REPORT" in os.environ:  # the probe must not look like a request
+        Path(os.environ["FAKE_REPORT"] + ".probe").write_text("loud", encoding="utf-8")
+    if os.environ.get("FAKE_PROBE_SLEEP"):
+        import time
+
+        time.sleep(float(os.environ["FAKE_PROBE_SLEEP"]))
     version = os.environ.get("FAKE_XDEBUG", "3.9.9")
     sys.stdout.write("" if version == "none" else version)
     sys.exit(0)

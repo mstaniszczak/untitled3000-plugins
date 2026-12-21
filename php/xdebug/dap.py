@@ -29,6 +29,10 @@ log = logging.getLogger(__name__)
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 
 
+#: requests answered at once, beside the one being handled
+PRIORITY = frozenset({"disconnect", "terminate"})
+
+
 class DapFailure(Exception):
     """A request cannot be done; the text is shown to the user."""
 
@@ -131,12 +135,19 @@ class DapServer:
                 if not data:
                     break
                 for msg in parser.feed(data):
-                    loop.call_soon_threadsafe(self._queue.put_nowait, msg)
+                    loop.call_soon_threadsafe(self._enqueue, msg)
         except (OSError, ValueError):
             pass
         finally:
             with contextlib.suppress(RuntimeError):  # the loop is closed already
                 loop.call_soon_threadsafe(self._queue.put_nowait, None)
+
+    def _enqueue(self, msg: dict[str, Any]) -> None:
+        if msg.get("type") == "request" and msg.get("command") in PRIORITY:
+            # ending the session must not wait for a request that is still being handled
+            self.spawn(self._handle(msg))
+        else:
+            self._queue.put_nowait(msg)
 
     async def _handle(self, msg: dict[str, Any]) -> None:
         if msg.get("type") != "request":
@@ -190,11 +201,13 @@ def main(server_type: type[DapServer]) -> NoReturn:
     """Run a bridge until the editor disconnects or closes the pipe."""
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 
-    async def run() -> int:
-        return await server_type().run()
+    async def run() -> None:
+        code = await server_type().run()
+        # leave at once: the stdin thread may sit in a read the interpreter cannot interrupt,
+        # and waiting for the tasks that are being cancelled could take long
+        with contextlib.suppress(OSError, ValueError):
+            sys.stdout.flush()
+        os._exit(code)
 
-    code = asyncio.run(run())
-    # the stdin thread may sit in a read the interpreter cannot interrupt at shutdown
-    with contextlib.suppress(OSError, ValueError):
-        sys.stdout.flush()
-    os._exit(code)
+    asyncio.run(run())
+    os._exit(0)

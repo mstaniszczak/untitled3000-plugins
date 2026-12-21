@@ -209,12 +209,22 @@ def run_limited(
     return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
+def _taskkill() -> str:
+    """``taskkill.exe`` of the Windows system directory, by its full path: a bare name would be
+    searched in the current folder (the project) first."""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(260)
+    ctypes.windll.kernel32.GetSystemDirectoryW(buf, 260)  # type: ignore[attr-defined]
+    return os.path.join(buf.value or r"C:\Windows\System32", "taskkill.exe")
+
+
 def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
     """End ``proc`` and its children (PHP's console may start more processes)."""
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         if sys.platform == "win32":
             subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                [_taskkill(), "/PID", str(proc.pid), "/T", "/F"],
                 capture_output=True,
                 timeout=5,
                 creationflags=subprocess.CREATE_NO_WINDOW,

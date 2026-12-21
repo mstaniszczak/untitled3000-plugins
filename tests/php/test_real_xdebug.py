@@ -53,10 +53,15 @@ throw new RuntimeException("boom ż");
 """
 
 
+INI_OVERRIDE: list[str] = []  # a PHPRC for one test (see ``start_with_request_yes``)
+
+
 def _env(**extra: str) -> dict[str, str]:
     env = dict(os.environ)
     if INI_DIR:
         env["PHPRC"] = INI_DIR
+    if INI_OVERRIDE:
+        env["PHPRC"] = INI_OVERRIDE[-1]
     env.update(extra)
     return env
 
@@ -356,3 +361,40 @@ def test_a_web_request_through_the_built_in_server(real) -> None:
             ["taskkill", "/PID", str(server.pid), "/T", "/F"], capture_output=True, check=False
         ) if sys.platform == "win32" else server.kill()
         server.wait(timeout=10)
+
+
+@pytest.fixture
+def start_with_request_yes(tmp_path: Path) -> Iterator[None]:
+    """php.ini says ``xdebug.start_with_request=yes``, as on many machines: every PHP run (also
+    ``php -r`` and the adapter's probe) wants to connect to the IDE."""
+    if not INI_DIR:
+        pytest.skip("needs PHP_XDEBUG_INI_DIR (a php.ini to copy)")
+    folder = tmp_path / "ini"
+    folder.mkdir()
+    text = (Path(INI_DIR) / "php.ini").read_text(encoding="utf-8", errors="replace")
+    text = re.sub(r"xdebug\.start_with_request\s*=\s*\w+", "xdebug.start_with_request=yes", text)
+    assert "start_with_request=yes" in text
+    (folder / "php.ini").write_text(text, encoding="utf-8")
+    INI_OVERRIDE.append(str(folder))
+    yield
+    INI_OVERRIDE.pop()
+
+
+@pytest.mark.parametrize("entry", [False, True])
+def test_f5_with_start_with_request_yes_in_php_ini(real, start_with_request_yes, entry) -> None:
+    r = real(stopOnEntry=entry)
+    r.breakpoints(None, 3)
+    r.start()
+    started = time.monotonic()
+    stopped = r.stop()
+    if entry:
+        assert stopped["reason"] == "entry"
+        r.client.request("continue", threadId=stopped["threadId"])
+        stopped = r.stop()
+    assert time.monotonic() - started < 15  # the probe did not run as a request and hang
+    assert r.top(stopped["threadId"])["name"] == "add"
+    assert len(r.client.request("threads")["threads"]) == 1  # one request, no ghost
+    r.client.request("setBreakpoints", source={"path": r.script}, breakpoints=[])
+    r.client.request("continue", threadId=stopped["threadId"])
+    r.client.event("terminated", timeout=30)
+    assert "has no Xdebug" not in r.client.output()

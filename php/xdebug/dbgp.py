@@ -22,8 +22,15 @@ from dataclasses import dataclass
 _NS = re.compile(r"^\{[^}]*\}")
 _PROLOG = re.compile(rb"^\s*<\?xml[^>]*\?>")
 
-#: the largest packet taken from a peer (a property page with ``max_data`` is far smaller)
-MAX_PACKET_BYTES = 16 * 1024 * 1024
+#: the largest packet taken from a peer. Measured with real Xdebug 3.5: ``context_get`` of 500
+#: locals of 50 000 characters each, at ``max_data`` 8192, is 6.6 MB (ElementTree needs 2.4 x
+#: that); packets of ordinary frames are a few KB. The adapter asks for ``max_data`` 2048, which
+#: keeps even that case below the limit. Well under the 16 MB promised publicly.
+MAX_PACKET_BYTES = 4 * 1024 * 1024
+#: elements in one packet (ElementTree needs a few hundred bytes for each: 100 000 is ~30 MB)
+MAX_ELEMENTS = 100_000
+#: bytes buffered for all connections of a session together
+MAX_BUFFERED_BYTES = 32 * 1024 * 1024
 #: a length prefix is a short decimal number
 MAX_LENGTH_DIGITS = 9
 
@@ -52,15 +59,46 @@ def _strip_namespaces(el: ET.Element) -> ET.Element:
     return el
 
 
+class Budget:
+    """The bytes the parsers of all connections of a session hold at once."""
+
+    def __init__(self, limit: int = MAX_BUFFERED_BYTES) -> None:
+        self.limit = limit
+        self.used = 0
+
+
 class PacketParser:
     """Splits the byte stream from Xdebug into XML elements (namespaces removed). The buffer
-    never holds more than one packet of at most :data:`MAX_PACKET_BYTES` plus its framing."""
+    never holds more than one packet of at most :data:`MAX_PACKET_BYTES` plus its framing, and
+    all parsers sharing a :class:`Budget` together no more than its limit."""
 
-    def __init__(self) -> None:
+    def __init__(self, budget: Budget | None = None) -> None:
         self._buf = bytearray()
+        self._budget = budget
+        self._held = 0
 
     def feed(self, data: bytes) -> list[ET.Element]:
         self._buf += data
+        try:
+            self._account()
+            return self._split()
+        finally:
+            self._account(force=True)
+
+    def release(self) -> None:
+        """The connection is over: give its bytes back to the budget."""
+        self._buf.clear()
+        self._account(force=True)
+
+    def _account(self, force: bool = False) -> None:
+        if self._budget is None:
+            return
+        self._budget.used += len(self._buf) - self._held
+        self._held = len(self._buf)
+        if not force and self._budget.used > self._budget.limit:
+            self._fail(PacketTooLarge("too much data from Xdebug connections at once"))
+
+    def _split(self) -> list[ET.Element]:
         out: list[ET.Element] = []
         while True:
             first = self._buf.find(b"\0")
@@ -94,6 +132,8 @@ def _parse(body: bytes) -> ET.Element:
     # Xdebug never sends a DTD; entity declarations are how XML bombs are made
     if b"<!DOCTYPE" in body or b"<!ENTITY" in body:
         raise ProtocolError("a packet with a DTD")
+    if body.count(b"<") > MAX_ELEMENTS:
+        raise PacketTooLarge("a packet with too many elements")
     # the prolog says iso-8859-1, but PHP's strings (messages, values) arrive as UTF-8:
     # drop the declaration and read the bytes as UTF-8 (invalid bytes become U+FFFD)
     body = _PROLOG.sub(b"", body, count=1).decode("utf-8", "replace").encode("utf-8")

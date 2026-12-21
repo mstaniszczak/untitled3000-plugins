@@ -13,7 +13,6 @@ import asyncio
 import contextlib
 import os
 import signal
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 
@@ -21,6 +20,17 @@ WINDOWS = sys.platform == "win32"
 CREATE_NO_WINDOW = 0x08000000
 
 _job_handle: int | None = None
+
+
+def taskkill_path() -> str:
+    """The absolute path of ``taskkill.exe`` in the Windows system directory (asked from
+    Windows, not read from an environment variable a project could set): started by a bare name
+    it would be searched in the current folder first, which is the project."""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(260)
+    ctypes.windll.kernel32.GetSystemDirectoryW(buf, 260)  # type: ignore[attr-defined]
+    return os.path.join(buf.value or r"C:\Windows\System32", "taskkill.exe")
 
 
 def kill_with_bridge() -> bool:
@@ -117,7 +127,7 @@ async def kill_tree(process: asyncio.subprocess.Process) -> None:
     if WINDOWS:
         with contextlib.suppress(OSError):
             killer = await asyncio.create_subprocess_exec(
-                "taskkill",
+                taskkill_path(),
                 "/PID",
                 str(process.pid),
                 "/T",
@@ -138,21 +148,21 @@ async def kill_tree(process: asyncio.subprocess.Process) -> None:
         await asyncio.wait_for(process.wait(), 5)
 
 
-def run_quietly(argv: Sequence[str], env: Mapping[str, str], seconds: float) -> tuple[int, str]:
+async def run_quietly(
+    argv: Sequence[str], env: Mapping[str, str], seconds: float
+) -> tuple[int, str]:
     """``(exit code, stdout)`` of a short program, ended when it takes longer than ``seconds``
-    (exit code -1). ``OSError`` when it cannot be started."""
-    proc = subprocess.Popen(
-        list(argv),
-        env=dict(env),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        creationflags=CREATE_NO_WINDOW if WINDOWS else 0,
+    (exit code -1) or when the caller is cancelled. ``OSError`` when it cannot be started."""
+    proc = await spawn(
+        argv, None, env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
     )
     try:
-        out, _ = proc.communicate(timeout=seconds)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
+        out, _ = await asyncio.wait_for(proc.communicate(), seconds)
+    except TimeoutError:
+        await kill_tree(proc)
         return -1, ""
-    return proc.returncode, out.decode("utf-8", "replace")
+    except BaseException:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()  # at once: this may be a cancellation, there is no time to wait
+        raise
+    return proc.returncode or 0, out.decode("utf-8", "replace")
