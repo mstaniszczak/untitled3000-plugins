@@ -36,6 +36,7 @@ def _program(tmp_path: Path) -> Path:
     prog = tmp_path / "build" / ("app.exe" if IS_WINDOWS else "app")
     prog.parent.mkdir(parents=True, exist_ok=True)
     prog.write_bytes(b"")
+    prog.chmod(0o755)  # POSIX: only an executable file is a program
     return prog
 
 
