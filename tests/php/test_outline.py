@@ -370,3 +370,77 @@ def test_random_token_soup_never_raises_or_hangs() -> None:
         text = "<?php " + " ".join(rng.choice(pieces) for _ in range(rng.randint(1, 80)))
         outline(text)
     assert time.perf_counter() - t0 < 5.0
+
+
+# -- review fixes ---------------------------------------------------------------------------------
+def test_dnf_types_do_not_end_the_parameter_list() -> None:
+    src = """<?php class D {
+    public (A&B)|null $prop = null;
+    public function m((A&B)|null $x, int $y): (C&D)|null { return null; }
+    public function next(): void {}
+}
+function top((A&B)|string $a, $b = 1) {}
+function after() {}
+"""
+    cls, top, after = outline(src)
+    assert [(c.kind, label(c)) for c in cls.children] == [
+        ("property", "prop: (A&B)|null"),
+        ("method", "m(x: (A&B)|null, y: int): (C&D)|null"),
+        ("method", "next(): void"),
+    ]
+    assert (label(top), after.name) == ("top(a: (A&B)|string, b)", "after")
+
+
+def test_anonymous_classes_with_modifiers_and_attributes_do_not_leak() -> None:
+    src = """<?php
+$a = new readonly class(1) { public function leak1() {} };
+$b = new #[A] class extends Base { public function leak2() {} };
+$c = new class { const X = 1; };
+$d = new #[A, B(1)] readonly class implements I { public function leak3() {} };
+function real() {}
+class Named {}
+"""
+    assert names(outline(src)) == ["real", "Named"]
+
+
+def test_a_function_without_a_name_does_not_take_the_next_modifier_as_its_name() -> None:
+    src = """<?php class A {
+    public function
+    public function ok(): void {}
+    private function
+    private int $x = 1;
+}"""
+    (cls,) = outline(src)
+    assert [(c.kind, c.name) for c in cls.children] == [("method", "ok"), ("property", "x")]
+
+
+def test_an_unclosed_closure_header_does_not_hide_what_follows() -> None:
+    for head in ("$f = function (", "$f = function ($a, ", "$g = fn(", "$h = function () use ("):
+        src = f"<?php\n{head}\nclass A {{ public function m() {{}} }}\nfunction after() {{}}\n"
+        found = outline(src)
+        assert names(found) == ["A", "after"], head
+        assert names(found[0].children) == ["m"], head
+
+
+def test_the_budget_is_checked_while_tokenizing() -> None:
+    class Stop(Exception):
+        pass
+
+    calls = 0
+
+    def check() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise Stop
+
+    text = "<?php\n" + "$a = [1, 2, 3];\n" * 50_000
+    with pytest.raises(Stop):
+        outline(text, check)
+    assert calls == 3
+
+
+def test_many_different_heredoc_ids_are_linear() -> None:
+    text = "<?php\n" + "".join(f"$a = <<<ID{n}\nx\nID{n};\n" for n in range(20_000)) + "class Z {}\n"
+    assert _timed(text) < 3.0
+    assert names(outline(text)) == ["Z"]

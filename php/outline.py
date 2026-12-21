@@ -31,12 +31,13 @@ editor, so it also runs under plugin API 1.8; the pack turns :class:`Node` into
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 __all__ = ["VALUE_MAX", "Node", "outline"]
 
 VALUE_MAX = 30  # characters of a constant's value shown in its detail
+CHECK_EVERY = 4096  # tokens (and parser steps) between two calls of the ``check`` hook
 MAX_DEPTH = 40  # nested ``{`` blocks / interpolations followed (deeper ones are skipped)
 
 # token kinds
@@ -75,6 +76,10 @@ _MEMBER_MODIFIERS = {
 _VISIBILITY = {"public": "public", "protected": "protected", "private": "private"}
 _OPEN = {"(": ")", "[": "]", "{": "}", "#[": "]"}
 _STATEMENT_START = ("", ";", "{", "}")
+_DECLARATION_WORDS = frozenset(
+    ("class", "interface", "trait", "enum", "namespace", "abstract", "final", "function")
+)
+_NOT_NAMES = _MEMBER_MODIFIERS | {"function", "const", "case", "use"}
 
 
 class _Tok:
@@ -132,7 +137,7 @@ def _string_end(src: str, i: int, quote: str, depth: int = 0) -> int:
     return n
 
 
-def _tokens(src: str) -> list[_Tok]:
+def _tokens(src: str, check: Callable[[], None] | None = None) -> list[_Tok]:
     toks: list[_Tok] = []
     n = len(src)
     i = 0
@@ -146,30 +151,33 @@ def _tokens(src: str) -> list[_Tok]:
             i = j + 3
         else:
             i = j + 2
-        i = _php_tokens(src, i, toks)
+        i = _php_tokens(src, i, toks, check)
     return toks
 
 
-_HEREDOC_END: dict[str, re.Pattern[str]] = {}
+_HEREDOC_LINE = re.compile(rf"^[ \t]*({_NAME})", re.M)
 
 
-def _heredoc_end(ident: str) -> re.Pattern[str]:
-    pat = _HEREDOC_END.get(ident)
-    if pat is None:
-        if len(_HEREDOC_END) > 64:
-            _HEREDOC_END.clear()
-        pat = _HEREDOC_END[ident] = re.compile(
-            r"^[ \t]*" + re.escape(ident) + r"(?![\w\u0080-\U0010ffff])", re.M
-        )
-    return pat
+def _heredoc_end(src: str, ident: str, pos: int) -> int:
+    """The end of the heredoc closing line (``ident`` alone at the start of a line, blanks
+    before it allowed) searched from ``pos``; the end of the text when there is none. One
+    pattern for every identifier, so nothing is compiled per heredoc and the scan is linear."""
+    for m in _HEREDOC_LINE.finditer(src, pos):
+        if m.group(1) == ident:
+            return m.end()
+    return len(src)
 
 
-def _php_tokens(src: str, i: int, toks: list[_Tok]) -> int:
+def _php_tokens(src: str, i: int, toks: list[_Tok], check: Callable[[], None] | None = None) -> int:
     """Tokens from ``i`` to the closing ``?>`` (or the end); returns where HTML resumes."""
     n = len(src)
     match = _TOKEN.match
     add = toks.append
+    ticks = 0
     while i < n:
+        ticks += 1
+        if check is not None and ticks % CHECK_EVERY == 0:
+            check()
         m = match(src, i)
         if m is None:  # pragma: no cover - the last alternative matches any character
             i += 1
@@ -189,8 +197,7 @@ def _php_tokens(src: str, i: int, toks: list[_Tok]) -> int:
             end = _string_end(src, end, src[i])
             add(_Tok(_STR, src[i:end], i, end))
         elif kind == "heredoc":
-            close = _heredoc_end(m.group("hid")).search(src, end)
-            end = close.end() if close is not None else n
+            end = _heredoc_end(src, m.group("hid"), end)
             add(_Tok(_STR, "<<<", i, end))
         elif kind == "num":
             add(_Tok(_NUM, m.group(), i, end))
@@ -201,13 +208,21 @@ def _php_tokens(src: str, i: int, toks: list[_Tok]) -> int:
 
 
 class _Parser:
-    def __init__(self, src: str) -> None:
+    def __init__(self, src: str, check: Callable[[], None] | None = None) -> None:
         self.src = src
-        self.toks = _tokens(src)
+        self.check = check
+        self.ticks = 0
+        self.toks = _tokens(src, check)
         self.p = 0
         self.block_end = len(src)  # where the block the last scope() call ended
 
     # -- token helpers --------------------------------------------------------------------
+    def tick(self) -> None:
+        """Called once per declaration step: lets the caller stop a long parse."""
+        self.ticks += 1
+        if self.check is not None and self.ticks % CHECK_EVERY == 0:
+            self.check()
+
     def peek(self, ahead: int = 0) -> _Tok | None:
         i = self.p + ahead
         return self.toks[i] if i < len(self.toks) else None
@@ -287,11 +302,19 @@ class _Parser:
         """Tokens of a type until one of ``stop`` (op texts) or a variable: ``?int``,
         ``int|null``, ``(A&B)|null``."""
         parts: list[str] = []
+        depth = 0  # inside the parentheses of a DNF type: (A&B)|null
         while (t := self.peek()) is not None:
-            if t.kind == _VAR or (t.kind == _OP and t.text in stop):
+            if t.kind == _VAR:
                 break
-            if t.kind == _OP and t.text == "&" and self._by_ref_ahead():
-                break
+            if t.kind == _OP:
+                if t.text == "(":
+                    depth += 1
+                elif t.text == ")" and depth:
+                    depth -= 1
+                elif depth == 0 and (t.text in stop or (t.text == "&" and self._by_ref_ahead())):
+                    break
+                elif depth and t.text in ("{", ";", "}"):
+                    break  # broken: the parenthesis never closes
             parts.append(t.text)
             self.p += 1
         return "".join(parts)
@@ -329,6 +352,7 @@ class _Parser:
             (namespace.children if namespace is not None else out).extend(nodes)
 
         while (t := self.peek()) is not None:
+            self.tick()
             w = self.word(t)
             if t.kind == _OP and t.text == "}":
                 self.p += 1
@@ -354,12 +378,12 @@ class _Parser:
                 start = t.start if start is None else start
                 self.p += 1
                 continue
-            if w in _CLASS_KINDS and self._class_ahead():
-                put([self.class_like(t.start if start is None else start)])
+            if w == "class" and self._anonymous_class_ahead():
+                self.anonymous_class()
                 start = None
                 continue
-            if w == "class" and self.prev_text() == "new":
-                self.anonymous_class()
+            if w in _CLASS_KINDS and self._class_ahead():
+                put([self.class_like(t.start if start is None else start)])
                 start = None
                 continue
             if w == "function" and self._named_function_ahead():
@@ -440,6 +464,18 @@ class _Parser:
             )
         return True
 
+    def _anonymous_class_ahead(self) -> bool:
+        """``class`` with no name: ``new class {``, ``new readonly class(…)``,
+        ``new #[A] class extends B``."""
+        if self.prev_text() in ("::", "->", "?->", "$"):
+            return False
+        nxt = self.peek(1)
+        return nxt is not None and (
+            self.is_op(nxt, "(")
+            or self.is_op(nxt, "{")
+            or self.word(nxt) in ("extends", "implements")
+        )
+
     def _named_function_ahead(self) -> bool:
         if self.prev_text() in ("::", "->", "?->"):
             return False
@@ -463,6 +499,28 @@ class _Parser:
         if self.is_op(self.peek(), "{"):
             self.skip_group()
 
+    def skip_header(self) -> bool:
+        """At the ``(`` of a signature: skip to its ``)``; True when it closed. Broken code
+        (the parenthesis is never closed) stops at ``{``, ``;``, ``}`` or the keyword of
+        a declaration, which are left for the caller, so what follows is not hidden."""
+        depth = 0
+        while (t := self.peek()) is not None:
+            if t.kind == _OP:
+                if t.text in ("(", "[", "#["):
+                    depth += 1
+                elif t.text in (")", "]"):
+                    depth -= 1
+                    self.p += 1
+                    if depth <= 0:
+                        return True
+                    continue
+                elif t.text in ("{", ";", "}"):
+                    return False
+            elif t.kind == _ID and t.low in _DECLARATION_WORDS and self.prev_text() != "::":
+                return False
+            self.p += 1
+        return False
+
     def closure(self) -> None:
         """``function (…) use (…): T { … }`` / ``fn (…) => …``: skipped, so that what is in
         its body is not a declaration of the scope around it."""
@@ -470,18 +528,19 @@ class _Parser:
         self.p += 1
         if self.is_op(self.peek(), "&"):
             self.p += 1
-        if self.is_op(self.peek(), "("):
-            self.skip_group()
-        else:
+        if not self.is_op(self.peek(), "(") or not self.skip_header():
             return
         if self.word(self.peek()) == "use" and self.is_op(self.peek(1), "("):
             self.p += 1
-            self.skip_group()
+            if not self.skip_header():
+                return
         if arrow:
             return  # the expression after ``=>`` is read as ordinary tokens
         while (t := self.peek()) is not None and not (
             t.kind == _OP and t.text in ("{", ";", ")", ",", "]", "}")
         ):
+            if t.kind == _ID and t.low in _DECLARATION_WORDS:
+                return
             self.p += 1
         if self.is_op(self.peek(), "{"):
             self.skip_group()
@@ -518,6 +577,7 @@ class _Parser:
             start = None
 
         while (t := self.peek()) is not None:
+            self.tick()
             w = self.word(t)
             if t.kind == _OP and t.text == "}":
                 self.p += 1
@@ -655,12 +715,15 @@ class _Parser:
         if self.is_op(self.peek(), "&"):
             self.p += 1
         name = self.peek()
-        if name is None or name.kind != _ID:
+        if (
+            name is None
+            or name.kind != _ID
+            or (name.low in _NOT_NAMES and not self.is_op(self.peek(1), "("))
+        ):
             # ``function`` with no name yet (being typed): nothing to list; the name is
-            # empty, so the outline leaves it out
-            for opener in ("(", "{"):  # … and its parameters / body are not members
-                if self.is_op(self.peek(), opener):
-                    self.skip_group()
+            # empty, so the outline leaves it out; the next member is not its name
+            if self.is_op(self.peek(), "(") and self.skip_header() and self.is_op(self.peek(), "{"):
+                self.skip_group()
             return Node("", "function", start, start, start, start), []
         self.p += 1
         kind = "method" if in_class else "function"
@@ -776,10 +839,11 @@ def _freeze(nodes: Sequence[Node]) -> list[Node]:
     return out
 
 
-def outline(text: str) -> list[Node]:
+def outline(text: str, check: Callable[[], None] | None = None) -> list[Node]:
     """The outline of a PHP file (see the module docstring); ``[]`` for text it cannot
-    read at all."""
+    read at all. ``check`` is called every few thousand tokens: it may raise to stop a
+    parse that is no longer wanted (the exception propagates)."""
     try:
-        return _freeze(_Parser(text).parse())
+        return _freeze(_Parser(text, check).parse())
     except RecursionError:  # pragma: no cover - the depth limits keep it away
         return []
