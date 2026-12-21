@@ -151,3 +151,34 @@ def test_hostile_markup_around_the_caret_is_bounded() -> None:
     assert time.perf_counter() - started < 1.0
     files = index.index_for(None)
     assert lookup.definitions(files, "html", "", text, len(text) // 2) == []
+
+
+def test_the_static_reading_stops_when_cancelled_or_out_of_time(project: Path) -> None:
+    psr4, paths = scan.Psr4.read(project), listing(project)
+    for budget in (index.Budget(0.0), index.Budget()):
+        if budget.deadline == 0.0:
+            pass
+        else:
+            budget.cancel.set()
+        for read in (scan.read_routes, scan.read_commands, scan.read_entities):
+            with pytest.raises(index.Cancelled):
+                read(project, psr4, paths, budget)
+        with pytest.raises(index.Cancelled):
+            scan.template_uses(project, "base.html.twig", psr4, paths, budget)
+    assert scan.read_routes(project, psr4, paths, index.Budget(time.monotonic() + 60))
+
+
+def test_what_is_kept_is_freed_by_one_reused_timer(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(index, "IDLE_SECONDS", 0.2)
+    index.forget()
+    index.index_for(str(project), listing(project))
+    first = index._timer
+    index.index_for(str(project), listing(project))
+    assert first is not None and index._timer is first  # one timer, reused
+    deadline = time.monotonic() + 5
+    while index._stores and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not index._stores and index._timer is None
+    index.forget()

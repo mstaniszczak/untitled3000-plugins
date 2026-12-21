@@ -35,6 +35,27 @@ that has a `bin/console`, a `symfony.lock` or `symfony/framework-bundle` in its
   respected); the plugin never walks the disk. Files over 1 MB, and files outside the project
   folder after links are resolved (also a `composer.json` that points elsewhere), are not read.
 
+## Trusted and untrusted folders
+
+| | trusted folder (*Project: Trust This Folder*) | untrusted folder |
+|---|---|---|
+| routes, console commands | from `bin/console` when you open the Routes pane, *Go to Route* or *Run Console Command* (complete: bundles, imports, prefixes); the source until then | from the source only (`#[Route]`, `config/routes*.yaml`, `#[AsCommand]`) |
+| go to definition, hover, completion | from the source | from the source |
+| *Run Console Command* | runs `php bin/console <command>` | says the folder is not trusted and runs nothing |
+| entity diagram, uses of a template | from the source | from the source |
+
+No PHP process is started in an untrusted folder, whatever the setting `live` says.
+
+## What needs which editor
+
+* The plugin needs **editor 0.10.1** (plugin API 1.9: `ctx.project_files()` and fallback
+  definition providers). On 0.10.0 it is refused with that message.
+* PHP and Twig files are *recognised* by the **`php` pack** (editor 0.10.0). Without it there
+  is no PHP or Twig syntax: those files do not wake the plugin and their hover, completion
+  and go to definition are not offered. What still works: every command (running one wakes
+  the plugin), the Routes pane, the entity diagram, console commands, and go to definition
+  for Stimulus attributes in `.html` files. Install the `php` pack for the full set.
+
 ## How it reads the project
 
 **From the source** - always, and nothing of the project runs:
@@ -78,7 +99,7 @@ PHP in a container, or the Symfony CLI's PHP: set `symfony_map.php` in your **us
 
 What was read is kept until a PHP, Twig or YAML file of the project is saved, the editor's
 list of files changes, a `symfony_map` setting or the folder's trust changes, or you run
-**Symfony: Refresh**. File texts kept for lookups are bounded and freed when idle.
+**Symfony: Refresh**. File texts kept for lookups are bounded and freed by one timer after two idle minutes; reading the whole project for the routes stops after 30 s or when the editor cancels it.
 
 ## What you get
 

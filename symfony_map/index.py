@@ -38,6 +38,9 @@ IDLE_SECONDS = 120.0  # what is kept of a project nobody asked about for this lo
 class Cancelled(Exception):
     """The search ran out of time or the editor cancelled it."""
 
+    def __str__(self) -> str:
+        return "stopped (out of time or cancelled)"
+
 
 @dataclass(slots=True)
 class Budget:
@@ -239,6 +242,29 @@ class ProjectIndex:
 
 _stores: dict[str, _Store] = {}
 _stores_lock = threading.Lock()
+_timer: threading.Timer | None = None
+
+
+def _sweep() -> None:
+    """Free the stores nobody asked about for :data:`IDLE_SECONDS`; the one timer is armed
+    again (reused, never one per request) while any store is left."""
+    global _timer
+    now = time.monotonic()
+    with _stores_lock:
+        for k in [k for k, s in _stores.items() if now - s.touched >= IDLE_SECONDS]:
+            del _stores[k]
+        _timer = None
+        if _stores:
+            _arm()
+
+
+def _arm() -> None:
+    """With ``_stores_lock`` held: make sure the idle timer is running."""
+    global _timer
+    if _timer is None:
+        _timer = threading.Timer(IDLE_SECONDS, _sweep)
+        _timer.daemon = True
+        _timer.start()
 
 
 def index_for(
@@ -248,28 +274,30 @@ def index_for(
     budget: Budget | None = None,
 ) -> ProjectIndex:
     """A :class:`ProjectIndex` of ``root`` with this request's file list and unsaved
-    texts, on the root's shared store. Stores nobody used for :data:`IDLE_SECONDS` are
-    freed here, at every request."""
+    texts, on the root's shared store. What is kept is freed by one reused timer after
+    :data:`IDLE_SECONDS` without a request."""
     if root is None:
         return ProjectIndex(None, paths, overrides, budget=budget)
     key = path_key(root)
-    now = time.monotonic()
     with _stores_lock:
-        for k in [k for k, s in _stores.items() if now - s.touched > IDLE_SECONDS and k != key]:
-            del _stores[k]
         store = _stores.get(key)
         if store is None:
             if len(_stores) >= MAX_ROOTS:
                 _stores.clear()
             store = _stores[key] = _Store()
-        store.touched = now
+        store.touched = time.monotonic()
+        _arm()
     return ProjectIndex(root, paths, overrides, store, budget)
 
 
 def forget(root: str | None = None) -> None:
-    """Drop what is kept of ``root`` (of every root: None)."""
+    """Drop what is kept of ``root`` (of every root: None); the timer stops with the last."""
+    global _timer
     with _stores_lock:
         if root is None:
             _stores.clear()
         else:
             _stores.pop(path_key(root), None)
+        if not _stores and _timer is not None:
+            _timer.cancel()
+            _timer = None

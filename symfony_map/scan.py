@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import php
-from .index import inside
+from .index import Budget, inside
 
 SKIP_DIRS = frozenset({"vendor", "var", "node_modules", "public", ".git", "migrations"})
 MAX_COMPOSER_BYTES = 1_000_000
@@ -156,7 +156,9 @@ def read_json(root: Path, path: Path) -> object:
         return {}
 
 
-def php_files(root: Path, psr4: Psr4, paths: Sequence[str]) -> Iterator[Path]:
+def php_files(
+    root: Path, psr4: Psr4, paths: Sequence[str], budget: Budget | None = None
+) -> Iterator[Path]:
     """The project's own PHP files: the ones of ``paths`` below the autoload folders (without
     vendor / var / migrations)."""
     prefixes: list[str] = []
@@ -171,6 +173,8 @@ def php_files(root: Path, psr4: Psr4, paths: Sequence[str]) -> Iterator[Path]:
             continue
         if SKIP_DIRS.intersection(rel.split("/")[:-1]):
             continue
+        if budget is not None:
+            budget.check()
         count += 1
         if count > MAX_FILES:
             return
@@ -296,9 +300,11 @@ def locate(controller: str, psr4: Psr4, root: Path | None = None) -> tuple[str, 
     return str(path), line or 0
 
 
-def read_routes(root: Path, psr4: Psr4, paths: Sequence[str]) -> list[Route]:
+def read_routes(
+    root: Path, psr4: Psr4, paths: Sequence[str], budget: Budget | None = None
+) -> list[Route]:
     out: list[Route] = []
-    for path in php_files(root, psr4, paths):
+    for path in php_files(root, psr4, paths, budget):
         out += routes_in(read_text(path, root), str(path))
     files = [
         root.joinpath(*rel.split("/"))
@@ -324,11 +330,15 @@ def template_dirs(root: Path) -> list[Path]:
     return [d for d in (root / TEMPLATE_DIR,) if d.is_dir()]
 
 
-def read_templates(root: Path, paths: Sequence[str]) -> dict[str, str]:
+def read_templates(
+    root: Path, paths: Sequence[str], budget: Budget | None = None
+) -> dict[str, str]:
     """Template name (``blog/show.html.twig``) -> file, for the project's own templates."""
     out: dict[str, str] = {}
     head = TEMPLATE_DIR + "/"
-    for rel in paths:
+    for n, rel in enumerate(paths):
+        if budget is not None and n % 1024 == 0:
+            budget.check()
         if rel.startswith(head) and rel.endswith(".twig"):
             out.setdefault(rel[len(head) :], str(root.joinpath(*rel.split("/"))))
     return out
@@ -346,10 +356,12 @@ def _method_at(text: str, offset: int) -> str:
     return starts[i][1] if i >= 0 else ""
 
 
-def template_uses(root: Path, name: str, psr4: Psr4, paths: Sequence[str]) -> list[TemplateUse]:
+def template_uses(
+    root: Path, name: str, psr4: Psr4, paths: Sequence[str], budget: Budget | None = None
+) -> list[TemplateUse]:
     """Where the template ``name`` is rendered (PHP) or extended / included (Twig)."""
     out: list[TemplateUse] = []
-    for path in php_files(root, psr4, paths):
+    for path in php_files(root, psr4, paths, budget):
         text = read_text(path, root)
         if name not in text:
             continue
@@ -358,7 +370,9 @@ def template_uses(root: Path, name: str, psr4: Psr4, paths: Sequence[str]) -> li
                 method = _method_at(text, offset)
                 where = f"{path.stem}::{method}" if method else path.stem
                 out.append(TemplateUse(str(path), php.line_of(text, offset), where))
-    for other, file in read_templates(root, paths).items():
+    for other, file in read_templates(root, paths, budget).items():
+        if budget is not None:
+            budget.check()
         if other == name:
             continue
         text = read_text(Path(file), root)
@@ -369,9 +383,11 @@ def template_uses(root: Path, name: str, psr4: Psr4, paths: Sequence[str]) -> li
 
 
 # == console commands ==========================================================================
-def read_commands(root: Path, psr4: Psr4, paths: Sequence[str]) -> list[Command]:
+def read_commands(
+    root: Path, psr4: Psr4, paths: Sequence[str], budget: Budget | None = None
+) -> list[Command]:
     out: list[Command] = []
-    for path in php_files(root, psr4, paths):
+    for path in php_files(root, psr4, paths, budget):
         text = read_text(path, root)
         if "AsCommand" not in text:
             continue
@@ -471,8 +487,10 @@ def entities_in(text: str, file: str = "") -> list[Entity]:
     return out
 
 
-def read_entities(root: Path, psr4: Psr4, paths: Sequence[str]) -> list[Entity]:
+def read_entities(
+    root: Path, psr4: Psr4, paths: Sequence[str], budget: Budget | None = None
+) -> list[Entity]:
     out: list[Entity] = []
-    for path in php_files(root, psr4, paths):
+    for path in php_files(root, psr4, paths, budget):
         out += entities_in(read_text(path, root), str(path))
     return sorted(out, key=lambda e: e.name)

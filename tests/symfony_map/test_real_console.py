@@ -62,7 +62,7 @@ def test_console_commands_are_listed(demo: Path) -> None:
 
 
 def test_a_failing_console_says_so(demo: Path) -> None:
-    with pytest.raises(console.ConsoleError, match="failed|not found|Command"):
+    with pytest.raises(console.ConsoleError, match=r"failed|not found|Command"):
         console.run([PHP], "bin/console", ["no:such-command"], cwd=demo, timeout=120)
 
 

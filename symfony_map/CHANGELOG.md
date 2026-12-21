@@ -28,3 +28,7 @@ All notable changes to this plugin are documented here. The format follows
 - Blocks, macros, PHP classes and Twig extensions in `vendor/` are left to the language
   servers; a file outside the project folder (a link, a `composer.json` that points away) is
   never read; searches have a budget and stop when the editor cancels them.
+- The static reading of the whole project has a budget (30 s, and it stops when the editor
+  cancels it); what is kept for lookups is freed by one reused timer after two idle minutes.
+- Static routes join a class prefix and a path as Symfony does (`/admin/post` + `/` is
+  `/admin/post/`) and read `{id:post}` as `{id}`, so they equal the console's.

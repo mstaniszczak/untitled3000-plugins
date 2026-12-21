@@ -39,6 +39,7 @@ SYNTAXES = ("php", "twig")
 DEFINITION_SYNTAXES = lookup.SYNTAXES  # also Stimulus attributes in plain HTML
 WATCHED_SUFFIXES = (".php", ".twig", ".yaml", ".yml")
 PROVIDER_TIMEOUT = 6.0
+STATIC_DEADLINE = 30.0  # the static reading of the whole project stops after this
 LOOKUP_DEADLINE = 4.5  # the search stops at the next file once this has passed
 LINE_WINDOW = 1000
 MAX_TAB_CHARS = 1_000_000  # a larger tab is not searched
@@ -84,6 +85,17 @@ class Project:
             return Path(path).relative_to(self.root).as_posix()
         except ValueError:
             return path
+
+
+async def bounded[T](fn: Callable[..., T], *args: Any) -> T:
+    """``fn(*args, budget)`` in a worker thread: the budget has a deadline and is cancelled
+    when this coroutine is (the editor stopped waiting), so the reading stops at the next
+    file instead of running on."""
+    budget = index.Budget(time.monotonic() + STATIC_DEADLINE, threading.Event())
+    try:
+        return await asyncio.to_thread(fn, *args, budget)
+    finally:
+        budget.cancel.set()
 
 
 class RoutesTree(api.TreeDataProvider):
@@ -234,23 +246,21 @@ class SymfonyMap:
                 return p.routes
             if quiet and live:
                 if p.static_routes is None:
-                    p.static_routes = await asyncio.to_thread(
-                        scan.read_routes, p.root, p.psr4, paths
-                    )
+                    p.static_routes = await bounded(scan.read_routes, p.root, p.psr4, paths)
                 return p.static_routes
-            routes, mode, note = await asyncio.to_thread(_read_routes, p, cfg, live, paths)
+            routes, mode, note = await bounded(_read_routes, p, cfg, live, paths)
             if p.version == p_version and p_version >= 0:  # not while the file list moves on
                 p.routes, p.mode, p.note = routes, mode, note
             return routes
 
     async def get_templates(self, p: Project) -> dict[str, str]:
         if p.templates is None:
-            p.templates = await asyncio.to_thread(scan.read_templates, p.root, p.paths)
+            p.templates = await bounded(scan.read_templates, p.root, p.paths)
         return p.templates
 
     async def get_commands(self, p: Project, cfg: Config, live: bool) -> list[scan.Command]:
         if p.commands is None:
-            p.commands = await asyncio.to_thread(_read_commands, p, cfg, live, p.paths)
+            p.commands = await bounded(_read_commands, p, cfg, live, p.paths)
         return p.commands
 
     def run(
@@ -496,9 +506,7 @@ class SymfonyMap:
                 placeholder=f"Uses of {name}",
             )
 
-        self.run(
-            asyncio.to_thread(scan.template_uses, p.root, name, p.psr4, p.paths), done, "searching"
-        )
+        self.run(bounded(scan.template_uses, p.root, name, p.psr4, p.paths), done, "searching")
 
     def _template_of(self, view: api.View, p: Project) -> str | None:
         selections = view.selections()
@@ -526,9 +534,7 @@ class SymfonyMap:
             if entities and self.ctx.commands.exists("markdown.toggle_preview"):
                 self.ctx.commands.execute("markdown.toggle_preview")
 
-        self.run(
-            asyncio.to_thread(scan.read_entities, p.root, p.psr4, p.paths), done, "reading entities"
-        )
+        self.run(bounded(scan.read_entities, p.root, p.psr4, p.paths), done, "reading entities")
 
     def cmd_run_console_command(self, c: api.CommandContext, command: str | None = None) -> None:
         p = self._project_or_say()
@@ -574,7 +580,7 @@ class SymfonyMap:
 
 
 def _read_routes(
-    p: Project, cfg: Config, live: bool, paths: tuple[str, ...]
+    p: Project, cfg: Config, live: bool, paths: tuple[str, ...], budget: index.Budget | None = None
 ) -> tuple[list[scan.Route], str, str]:
     """Worker thread: ``(routes, mode, note)``."""
     note = ""
@@ -590,11 +596,15 @@ def _read_routes(
             return console.parse_routes(text, p.psr4, p.root), "live", ""
         except console.ConsoleError as e:
             note = str(e)
-    return scan.read_routes(p.root, p.psr4, paths), "static", note
+    return scan.read_routes(p.root, p.psr4, paths, budget), "static", note
 
 
 def _read_commands(
-    p: Project, cfg: Config, live: bool, paths: tuple[str, ...]
+    p: Project,
+    cfg: Config,
+    live: bool,
+    paths: tuple[str, ...],
+    budget: index.Budget | None = None,
 ) -> list[scan.Command]:
     if live:
         try:
@@ -604,7 +614,7 @@ def _read_commands(
             return console.parse_commands(text)
         except console.ConsoleError:
             pass
-    return scan.read_commands(p.root, p.psr4, paths)
+    return scan.read_commands(p.root, p.psr4, paths, budget)
 
 
 _plugin: SymfonyMap | None = None
