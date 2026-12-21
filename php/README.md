@@ -156,8 +156,9 @@ A new `launch.json` gets a starter file with both and a commented Docker example
 4. Check: `php -v` must say `with Xdebug v3.x`. *PHP: Current File* needs only the first two ini
    lines (the adapter switches the rest on for its run).
 
-A PHP without Xdebug is reported as one line when the session starts (instead of a script that
-never stops at a breakpoint).
+For *PHP: Current File* a PHP without Xdebug is reported as one line when the session starts
+(instead of a script that never stops at a breakpoint). *PHP: Listen for Xdebug* starts no PHP,
+so it cannot check: see "When nothing connects" below.
 
 ### What to debug
 
@@ -188,6 +189,21 @@ never stops at a breakpoint).
   the port then accepts connections from the network (the adapter limits what a peer can make it
   do, see below). Windows may ask to allow the editor through its firewall.
 
+### When nothing connects (PHP: Listen for Xdebug)
+
+The Debug Console says which address and port the editor listens on. Check, in this order:
+
+1. `php -v` says `with Xdebug v3.x` for the PHP that serves the request (a web server may use
+   another `php.ini` than the command line: `phpinfo()` shows the one it reads).
+2. `xdebug.mode` contains `debug`; `xdebug.start_with_request` is `yes`, or `trigger` and the
+   request carries `XDEBUG_SESSION` (cookie, query or environment variable).
+3. `xdebug.client_host` and `xdebug.client_port` are the address and port the console shows
+   (`127.0.0.1` for a local `php -S` or `bin/console`; the container's host name for Docker).
+4. Nothing else uses the port (a second editor, PhpStorm), and the firewall lets PHP reach it.
+5. The path of the file PHP runs is inside the project or under `pathMappings`: otherwise the
+   stack is shown but its files are not opened, and breakpoints in the project's copy never match.
+6. `xdebug.log=C:\\temp\\xdebug.log` in `php.ini` writes what Xdebug itself says.
+
 ### Good to know and limits
 
 - Exception breakpoints: *Errors* (on), *Exceptions* (also caught ones), *Warnings*, *Notices*,
@@ -203,10 +219,13 @@ never stops at a breakpoint).
   if the editor ends the adapter abruptly); a web request in progress goes on without the debugger.
 - Files named by PHP are opened as tabs only inside the project, the working folder, the
   script's folder and the mapped folders; others are listed but never opened.
-- Hardening: a DBGp packet over 16 MB, a packet that is not XML or has a DTD, or a connection
-  that does not start with `<init>` is dropped with a message; at most 64 connections at once;
-  a busy port is reported with what to do. Another program on the port can only be told apart
-  by its port number: do not expose it.
+- Hardening: a DBGp packet over 4 MB (measured: 500 locals of 50 000 characters each, at the
+  adapter's `max_data` 2048, stay far below it; a raised `xdebugSettings.max_data` can reach the
+  limit, then the message says so), a packet with more than 100 000 elements, with a DTD or
+  that is not XML, or a connection that does not start with `<init>` in 10 s is dropped with a
+  message; at most 64 connections and 32 MB of unparsed data at once; the port is held
+  exclusively on Windows; `localhost` is resolved to one address, which is the one PHP is told.
+  A hover only reads variables, it never runs PHP code (Watch and the console may).
 - Not there yet: hover over `$name` depends on the editor (0.10.0 offers the word without `$`),
   breakpoints in files PHP loaded from a path the editor sees differently need `pathMappings`.
 
@@ -256,7 +275,10 @@ Outline and go to definition without a language server are planned for later rel
 `tests/php/` (run with `uv run pytest` in the plugins repository): the manifest, file
 detection, the hooks (trusted / untrusted, paths with drive letters and spaces), the program
 lookup and the start of `.cmd` shims, the debugger against a fake Xdebug and, when PHP with
-Xdebug is installed, against the real one (`PHP_XDEBUG_HOME`). `editor_tests/test_php_in_editor.py` colours real
+Xdebug is installed, against the real one: set `PHP_XDEBUG_PHP` (the `php` executable),
+`PHP_XDEBUG_INI_DIR` (a folder with a `php.ini` that loads Xdebug, used as `PHPRC`) and
+`PHP_XDEBUG_DEMO` (a Symfony project, for the `bin/console` and web request cases); without them
+those tests skip. `editor_tests/test_php_debug_in_editor.py` uses the first two. `editor_tests/test_php_in_editor.py` colours real
 snippets in the real editor; `tests/php/test_real_servers.py` starts the real servers when
 they are installed.
 
