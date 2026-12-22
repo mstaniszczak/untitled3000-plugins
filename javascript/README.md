@@ -73,6 +73,9 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
 - Every request to the inspector has a time limit (10 s, an evaluation 60 s); *Pause* or *Stop*
   ends an evaluation that never returns. A `vm` context that ends does not end the session;
   attached, the session ends when the program does.
+- **Node.js 22: *Pause* cannot stop a loop that calls no function** (`while (true) { n++; }`):
+  Node 22 does not look for the pause request there (Node 20 and 24 do). A loop that calls a
+  function, a timer or an `await` is paused as usual; *Stop* always works.
 - Not supported: Jest / Vitest runners, npm scripts as the program, `setVariable`, restart.
 
 ## Settings

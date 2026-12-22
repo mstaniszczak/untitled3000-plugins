@@ -158,8 +158,8 @@ def test_stepping_and_stop_on_entry(dap: DapClient, program: Path) -> None:
 
 def test_pause_a_running_program(dap: DapClient, tmp_path: Path) -> None:
     spin = tmp_path / "spin.js"
-    spin.write_text("let n = 0;\nsetInterval(() => { n++; }, 10);\nwhile (n < 0) {}\n")
-    spin.write_text("let n = 0;\nwhile (true) { n++; }\n")
+    # a loop with a call in it: Node 22 cannot pause a loop that calls nothing (README)
+    spin.write_text("let n = 0;\nfunction tick() { n++; }\nwhile (true) { tick(); }\n")
     start(dap, spin, [])
     time.sleep(0.5)
     dap.request("pause", threadId=1)
