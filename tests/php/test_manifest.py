@@ -37,7 +37,8 @@ def test_editor_accepts_the_plugin_folder() -> None:
     assert {x.id for x in m.pack.languages} == {"php", "twig", "dotenv"}
     assert {x.language for x in m.pack.lexers} == {"php", "twig", "dotenv"}
     assert [s.name for s in m.pack.servers] == ["intelephense", "phpactor", "twiggy"]
-    assert [d.type for d in m.pack.debuggers] == ["php"] and m.pack.formatters == ()
+    assert [d.type for d in m.pack.debuggers] == ["php"]
+    assert [f.name for f in m.pack.formatters] == ["php-cs-fixer"]
     assert all(s.description for s in m.settings)
     assert m.recommends_packs == () and m.requires_packs == ()  # no other pack exists yet
 
@@ -127,14 +128,50 @@ def test_settings_naming_programs_are_machine_settings() -> None:
         "twiggy.symfony_console_path",
         "twiggy.vanilla_twig_environment_path",
         "debug.php_executable",
+        "phpstan.extra_args",
+        "phpstan.tool_path",
     }
     assert set(settings) == {
         "builtin_definitions",
         "intelephense.php_version",
         "intelephense.max_file_size",
         "twiggy.framework",
+        "phpstan.on_save",
+        "phpstan.timeout_s",
+        "phpstan.severity",
         *machine,
     }
+
+
+def test_the_php_cs_fixer_formatter() -> None:
+    m = validate_plugin_dir(FOLDER, editor_version=version("untitled3000"), expected_name="php")
+    (fmt,) = m.pack.formatters
+    # php-cs-fixer cannot write the fixed text to stdout (`fix -` only reports): it fixes a
+    # copy in place. It reads the project's configuration (code): trusted folders only. Off on
+    # save: it rewrites more than layout (risky rules, imports, ordering) and starts slowly
+    assert (fmt.mode, fmt.trusted_only, fmt.on_save, fmt.enabled) == (
+        "temp_file",
+        True,
+        False,
+        True,
+    )
+    assert fmt.languages == ("php",) and fmt.exit_codes == (0,)
+    assert fmt.command.project_dirs == ("vendor/bin", "tools/php-cs-fixer/vendor/bin")
+    argv = fmt.command.argv["default"]
+    assert argv[0] == "php-cs-fixer" and argv[-1] == "${file}" and "--using-cache=no" in argv
+    assert fmt.install_hint and "\n" not in fmt.install_hint
+
+
+def test_phpstan_commands_are_declared_and_exist() -> None:
+    ids = [c["id"] for c in _data()["contributes"]["commands"]]
+    assert ids == ["php.phpstan_analyse_file", "php.phpstan_analyse_project", "php.phpstan_clear"]
+    assert all(c["title"] and c["description"] for c in _data()["contributes"]["commands"])
+
+
+def test_the_texts_say_f12_for_definitions() -> None:
+    # Ctrl+click adds a caret in the editor: the pack must not promise it
+    assert "Ctrl+click" not in (FOLDER / "plugin.json").read_text(encoding="utf-8")
+    assert "Ctrl+click" not in (FOLDER / "README.md").read_text(encoding="utf-8")
 
 
 def test_lexers_use_the_html_lexer_with_php_and_twig_keywords() -> None:
