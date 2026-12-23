@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -190,10 +191,29 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-@real
-def test_real_vitest_stops_in_the_test_and_in_the_code_when_attached(
-    dap: DapClient, project: Path
-) -> None:
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
+    """End ``proc`` and everything it started (the forked worker holds the inspector port)."""
+    if proc.poll() is None or sys.platform == "win32":
+        if sys.platform == "win32":
+            taskkill = (
+                Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
+            )
+            subprocess.run(
+                [str(taskkill), "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+        else:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait(timeout=30)
+
+
+@contextlib.contextmanager
+def _vitest_waiting_for_a_debugger(project: Path, test_file: Path) -> Iterator[int]:
+    """Vitest started the way the README says (``--inspectBrk``, no timeouts); yields the port
+    once its inspector listens. The whole process tree ends with the block."""
     port = _free_port()
     log = project / "vitest.log"
     with log.open("wb") as out:
@@ -205,28 +225,66 @@ def test_real_vitest_stops_in_the_test_and_in_the_code_when_attached(
                 f"--inspectBrk=127.0.0.1:{port}",
                 "--no-file-parallelism",
                 "--testTimeout=0",
-                str(project / "src" / "vmath.test.mjs"),
+                "--hookTimeout=0",
+                str(test_file),
             ],
             cwd=project,
             stdout=out,
             stderr=subprocess.STDOUT,
             creationflags=0x08000000 if sys.platform == "win32" else 0,
+            start_new_session=sys.platform != "win32",
         )
     try:
         deadline = time.monotonic() + 60
         while "Debugger listening" not in log.read_text(errors="replace"):
             assert vitest.poll() is None and time.monotonic() < deadline, log.read_text()
             time.sleep(0.2)
+        yield port
+        assert vitest.wait(timeout=60) == 0, re.sub(r"\s+", " ", log.read_text(errors="replace"))
+    finally:
+        _kill_tree(vitest)
+
+
+@real
+def test_real_vitest_stops_in_the_test_and_in_the_code_when_attached(
+    dap: DapClient, project: Path
+) -> None:
+    test_file = project / "src" / "vmath.test.mjs"
+    with _vitest_waiting_for_a_debugger(project, test_file) as port:
         dap.request("initialize", adapterID="node")
         dap.request("attach", port=port, cwd=str(project))
         dap.event("initialized")
-        _breakpoints(dap, {project / "src" / "vmath.test.mjs": 5, project / "src" / "math.js": 2})
+        _breakpoints(dap, {test_file: 5, project / "src" / "math.js": 2})
         dap.request("configurationDone")
         # the first stop is Vitest's own --inspectBrk, on the worker's first line
         stops = _stops(dap, 3)
         assert stops[1:] == [("vmath.test.mjs", 5), ("math.js", 2)], stops
-        assert vitest.wait(timeout=60) == 0, re.sub(r"\s+", " ", log.read_text(errors="replace"))
-    finally:
-        if vitest.poll() is None:
-            vitest.kill()
-        vitest.wait(timeout=30)
+
+
+@real
+def test_real_vitest_hook_held_at_a_breakpoint_for_longer_than_its_timeout_passes(
+    dap: DapClient, project: Path
+) -> None:
+    """Vitest's hook timeout is 10 s: held longer in a beforeEach, the test still passes."""
+    test_file = project / "src" / "hook.test.mjs"
+    test_file.write_text(
+        'import { test, expect, beforeEach } from "vitest";\n'
+        "let n = 0;\n"
+        "beforeEach(async () => {\n"
+        "  n += 1;\n"
+        "  await new Promise((r) => setTimeout(r, 50));\n"
+        "});\n"
+        'test("hooked", () => {\n  expect(n).toBe(1);\n});\n',
+        encoding="utf-8",
+    )
+    with _vitest_waiting_for_a_debugger(project, test_file) as port:
+        dap.request("initialize", adapterID="node")
+        dap.request("attach", port=port, cwd=str(project))
+        dap.event("initialized")
+        _breakpoints(dap, {test_file: 4})
+        dap.request("configurationDone")
+        dap.event("stopped", timeout=60)  # Vitest's own --inspectBrk
+        dap.request("continue", threadId=1)
+        dap.event("stopped", timeout=60)  # the breakpoint in the beforeEach
+        time.sleep(12)
+        dap.request("continue", threadId=1)
