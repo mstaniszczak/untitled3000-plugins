@@ -1,0 +1,19 @@
+    {
+      "name": "Node.js: Current File",
+      "type": "node", // Node.js 18+ (the Node: runtimeExecutable, else setting javascript.debug.node_executable, else PATH)
+      "request": "launch",
+      "program": "${file}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      // "runtimeExecutable": "C:/Program Files/nodejs/node.exe",
+      // "runtimeArgs": ["--max-old-space-size=4096"], // not --inspect: the debugger adds it
+      // "env": {"NODE_ENV": "development"},
+      // "stopOnEntry": true,
+    },
+    {
+      "name": "Node.js: Attach to Process", // node --inspect app.js (or --inspect-brk), then F5
+      "type": "node",
+      "request": "attach",
+      "port": 9229,
+      // "address": "127.0.0.1", // loopback addresses only
+    },
