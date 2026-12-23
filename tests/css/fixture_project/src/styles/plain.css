@@ -1,0 +1,3 @@
+:root { --space: 2px; }
+.a { margin: var(--space); background: url(../img/bg.png); }
+@import "other.css";

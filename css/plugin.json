@@ -1,0 +1,183 @@
+{
+  "name": "css",
+  "display_name": "CSS, SCSS and Less",
+  "version": "0.1.0",
+  "description": "SCSS and Less as languages (colours, comments, word characters) and the CSS language server for CSS, SCSS and Less: completion of properties and values, colours, problems, hover, go to definition, references, rename, formatting. With editor 0.10.1: the outline and go to definition of a stylesheet without a server.",
+  "author": "bstaniszczak",
+  "entry": "main:activate",
+  "min_editor_version": "0.10.0",
+  "activation": [
+    "on_syntax:css",
+    "on_syntax:scss",
+    "on_syntax:less"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "scss",
+        "name": "SCSS",
+        "extensions": [
+          "scss"
+        ],
+        "extends": "css",
+        "line_comment": "//",
+        "block_comment": [
+          "/*",
+          "*/"
+        ],
+        "word_chars": "-$",
+        "diff_ignores_indentation": true
+      },
+      {
+        "id": "less",
+        "name": "Less",
+        "extensions": [
+          "less"
+        ],
+        "extends": "css",
+        "line_comment": "//",
+        "block_comment": [
+          "/*",
+          "*/"
+        ],
+        "word_chars": "-@",
+        "diff_ignores_indentation": true
+      }
+    ],
+    "lexers": [
+      {
+        "language": "scss",
+        "lexer": "STC_LEX_CSS",
+        "styles": {
+          "STC_CSS_DEFAULT": "default",
+          "STC_CSS_COMMENT": "comment",
+          "STC_CSS_TAG": "tag",
+          "STC_CSS_CLASS": "class",
+          "STC_CSS_ID": "class",
+          "STC_CSS_IDENTIFIER": "attribute",
+          "STC_CSS_IDENTIFIER2": "attribute",
+          "STC_CSS_IDENTIFIER3": "attribute",
+          "STC_CSS_EXTENDED_IDENTIFIER": "attribute",
+          "STC_CSS_UNKNOWN_IDENTIFIER": "attribute",
+          "STC_CSS_ATTRIBUTE": "attribute",
+          "STC_CSS_PSEUDOCLASS": "keyword2",
+          "STC_CSS_UNKNOWN_PSEUDOCLASS": "keyword2",
+          "STC_CSS_PSEUDOELEMENT": "keyword2",
+          "STC_CSS_EXTENDED_PSEUDOCLASS": "keyword2",
+          "STC_CSS_EXTENDED_PSEUDOELEMENT": "keyword2",
+          "STC_CSS_VALUE": "string",
+          "STC_CSS_OPERATOR": "operator",
+          "STC_CSS_DOUBLESTRING": "string",
+          "STC_CSS_SINGLESTRING": "string",
+          "STC_CSS_IMPORTANT": "keyword",
+          "STC_CSS_DIRECTIVE": "keyword",
+          "STC_CSS_VARIABLE": "identifier.variable",
+          "STC_CSS_GROUP_RULE": "keyword"
+        },
+        "properties": {
+          "fold": "1",
+          "lexer.css.scss.language": "1"
+        }
+      },
+      {
+        "language": "less",
+        "lexer": "STC_LEX_CSS",
+        "styles": {
+          "STC_CSS_DEFAULT": "default",
+          "STC_CSS_COMMENT": "comment",
+          "STC_CSS_TAG": "tag",
+          "STC_CSS_CLASS": "class",
+          "STC_CSS_ID": "class",
+          "STC_CSS_IDENTIFIER": "attribute",
+          "STC_CSS_IDENTIFIER2": "attribute",
+          "STC_CSS_IDENTIFIER3": "attribute",
+          "STC_CSS_EXTENDED_IDENTIFIER": "attribute",
+          "STC_CSS_UNKNOWN_IDENTIFIER": "attribute",
+          "STC_CSS_ATTRIBUTE": "attribute",
+          "STC_CSS_PSEUDOCLASS": "keyword2",
+          "STC_CSS_UNKNOWN_PSEUDOCLASS": "keyword2",
+          "STC_CSS_PSEUDOELEMENT": "keyword2",
+          "STC_CSS_EXTENDED_PSEUDOCLASS": "keyword2",
+          "STC_CSS_EXTENDED_PSEUDOELEMENT": "keyword2",
+          "STC_CSS_VALUE": "string",
+          "STC_CSS_OPERATOR": "operator",
+          "STC_CSS_DOUBLESTRING": "string",
+          "STC_CSS_SINGLESTRING": "string",
+          "STC_CSS_IMPORTANT": "keyword",
+          "STC_CSS_DIRECTIVE": "keyword",
+          "STC_CSS_VARIABLE": "identifier.variable",
+          "STC_CSS_GROUP_RULE": "keyword"
+        },
+        "properties": {
+          "fold": "1",
+          "lexer.css.less.language": "1"
+        }
+      }
+    ],
+    "lsp_servers": [
+      {
+        "name": "css",
+        "command": [
+          "vscode-css-language-server",
+          "--stdio"
+        ],
+        "languages": [
+          "css",
+          "scss",
+          "less"
+        ],
+        "trusted_only": false,
+        "install_hint": "the CSS language server was not found - install Node.js, then run: npm install -g vscode-langservers-extracted (a project copy in node_modules is used in trusted folders)",
+        "hooks": {
+          "start": "hooks:css_start"
+        }
+      }
+    ],
+    "settings": {
+      "validate": {
+        "default": true,
+        "description": "report problems of CSS, SCSS and Less files (the CSS server's own checks); false turns the server's diagnostics off. lsp.servers.css.settings wins over this"
+      },
+      "provide_formatter": {
+        "default": true,
+        "description": "let the CSS server format CSS, SCSS and Less files (Format Document, Shift+Alt+F); false = the server does not offer formatting (a formatter plugin such as Prettier can be used instead). lsp.servers.css.initialization_options wins over this"
+      },
+      "lint.unknown_properties": {
+        "default": "warning",
+        "description": "how the CSS server reports unknown properties in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.unknown_at_rules": {
+        "default": "warning",
+        "description": "how the CSS server reports unknown at-rules in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.empty_rules": {
+        "default": "warning",
+        "description": "how the CSS server reports empty rules in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.duplicate_properties": {
+        "default": "ignore",
+        "description": "how the CSS server reports duplicate properties in a rule in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.vendor_prefix": {
+        "default": "warning",
+        "description": "how the CSS server reports a vendor prefixed property without the standard one in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.important": {
+        "default": "ignore",
+        "description": "how the CSS server reports !important in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.id_selector": {
+        "default": "ignore",
+        "description": "how the CSS server reports id selectors (#name) in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "lint.zero_units": {
+        "default": "ignore",
+        "description": "how the CSS server reports a unit after zero (0px) in CSS, SCSS and Less files: \"ignore\", \"warning\" or \"error\"; lsp.servers.css.settings wins over this"
+      },
+      "builtin_definitions": {
+        "default": true,
+        "description": "go to definition (F12, Ctrl+click) without a language server, for CSS, SCSS and Less files: variables, mixins, functions, placeholders, custom properties, Less mixins and the files @use / @forward / @import / url() name; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+      }
+    }
+  }
+}
