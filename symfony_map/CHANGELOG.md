@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Changed
 
 - The README names F12 for go to definition, or Ctrl+click when the editor setting
@@ -43,4 +45,5 @@ All notable changes to this plugin are documented here. The format follows
 - Static routes join a class prefix and a path as Symfony does (`/admin/post` + `/` is
   `/admin/post/`) and read `{id:post}` as `{id}`, so they equal the console's.
 
+[0.2.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/symfony_map/v0.2.0
 [0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/symfony_map/v0.1.0

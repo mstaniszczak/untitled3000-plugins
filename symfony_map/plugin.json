@@ -1,7 +1,7 @@
 {
   "name": "symfony_map",
   "display_name": "Symfony Map",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A map of a Symfony project, for what is Symfony's own: go to definition for route names, bundle templates, Twig functions and filters of the project, translation keys and Stimulus controllers, hover and completion for route and template names, a Routes pane, console commands, the controllers that render a template, a diagram of the Doctrine entities. Reads the source; in a trusted folder it also asks the project's bin/console. Needs editor 0.10.1.",
   "author": "bstaniszczak",
   "entry": "main:activate",
