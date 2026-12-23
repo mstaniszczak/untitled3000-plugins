@@ -6,6 +6,18 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Prettier as a formatter of JavaScript and TypeScript files (*Format: Format File*), named
+  `prettier-javascript`, based on untitled3000-plugins#19 by bstaniszczak: `prettier
+  --stdin-filepath <file>`, the project's `node_modules/.bin/prettier` first (trusted folders), else
+  `PATH`; not run on save unless `format.formatters.prettier-javascript.on_save` is set.
+
+### Changed
+
+- The description of the go to definition setting names F12 only: in the editor Ctrl+click adds a
+  caret.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

@@ -24,6 +24,7 @@ def test_editor_accepts_the_plugin_folder() -> None:
     assert m.pack.languages == () and m.pack.lexers == () and m.pack.servers == ()
     assert [d.type for d in m.pack.debuggers] == ["node"]
     assert m.pack.debuggers[0].languages == ("javascript",)
+    assert [f.name for f in m.pack.formatters] == ["prettier-javascript"]
     assert all(s.description for s in m.settings)
 
 

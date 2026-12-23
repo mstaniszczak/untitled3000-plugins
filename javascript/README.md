@@ -18,6 +18,17 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
   names declared in the open file, `this.method`. Asked only when the language server found
   nothing; a name that does not resolve gives **no answer** (no look-alike from another file).
   Not followed: `tsconfig` / `jsconfig` `paths`, links that lead out of the project, files over 1 MB.
+- **Prettier** as the formatter of JavaScript and TypeScript files (*Format: Format File*): `prettier
+  --stdin-filepath <file>`, so Prettier picks the parser from the file name (`.js .mjs .cjs .jsx .ts
+  .tsx`) and reads the project's configuration (`.prettierrc`, `prettier.config.js`, `package.json`,
+  `.editorconfig`, `.prettierignore`). The project's `node_modules/.bin/prettier` is used first, else
+  `prettier` on `PATH`; it runs only in a **trusted** folder (Prettier configuration and plugins are
+  code). It is **not run on save** unless you ask: `"format": {"formatters": {"prettier-javascript":
+  {"on_save": true}}}` (a project without a Prettier configuration would be reformatted with Prettier's
+  defaults on every save). Its name is `prettier-javascript` (the `css` pack's is `prettier-css`: a
+  file has exactly one Prettier entry, whichever pack is installed). Nothing is installed for you.
+  Based on [untitled3000-plugins#19](https://github.com/mstaniszczak/untitled3000-plugins/pull/19) by
+  [bstaniszczak](https://github.com/bstaniszczak).
 - The language server for JavaScript and TypeScript is the editor's own `typescript` (this pack
   declares no second one, and no language: the editor's `javascript` syntax covers `.js .mjs .cjs
   .jsx .ts .tsx`). ESLint, HTML, CSS and JSON servers are not part of this pack.

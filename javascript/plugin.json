@@ -24,6 +24,19 @@
         "hooks": {"start": "debug:adapter_start"}
       }
     ],
+    "formatters": [
+      {
+        "name": "prettier-javascript",
+        "title": "Prettier",
+        "languages": ["javascript"],
+        "command": {
+          "default": ["prettier", "--stdin-filepath", "${file}"],
+          "project_dirs": ["node_modules/.bin"]
+        },
+        "on_save": false,
+        "install_hint": "Prettier was not found - install it in the project (npm install --save-dev prettier) or for every project (npm install -g prettier); a project copy in node_modules is used in trusted folders"
+      }
+    ],
     "settings": {
       "debug.node_executable": {
         "default": "",
@@ -32,7 +45,7 @@
       },
       "builtin_definitions": {
         "default": true,
-        "description": "go to definition (F12, Ctrl+click) in JavaScript and TypeScript files without a language server: the module an import / require names, and what an imported or declared name is; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+        "description": "go to definition (F12) in JavaScript and TypeScript files without a language server: the module an import / require names, and what an imported or declared name is; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
       }
     }
   }
