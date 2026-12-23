@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - The plugin, based on untitled3000-plugins#19 by bstaniszczak, for editor 0.10.1 (plugin
@@ -32,3 +34,5 @@ All notable changes to this plugin are documented here. The format follows
   cancels it); what is kept for lookups is freed by one reused timer after two idle minutes.
 - Static routes join a class prefix and a path as Symfony does (`/admin/post` + `/` is
   `/admin/post/`) and read `{id:post}` as `{id}`, so they equal the console's.
+
+[0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/symfony_map/v0.1.0
