@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - Prettier as a formatter of JavaScript and TypeScript files (*Format: Format File*), named
@@ -52,4 +54,5 @@ All notable changes to this plugin are documented here. The format follows
   the pipes does not delay the end; `next` does not stop in `node:` files; `module.exports = {…}`
   and `require('./x').name` in go to definition; many equal names give at most 20 answers.
 
+[0.2.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/javascript/v0.2.0
 [0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/javascript/v0.1.0
