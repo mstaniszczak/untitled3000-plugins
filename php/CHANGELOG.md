@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - The PHP language pack for editor 0.10.0 (plugin API 1.8.0), based on
@@ -50,3 +52,5 @@ All notable changes to this plugin are documented here. The format follows
     seconds and when the editor no longer has the folder open; stops at a deadline.
     At most 60 places are listed, however often a name is declared.
     Setting `php.builtin_definitions` (default on).
+
+[0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/php/v0.1.0
