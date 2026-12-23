@@ -2,7 +2,7 @@
   "name": "css",
   "display_name": "CSS, SCSS and Less",
   "version": "0.1.0",
-  "description": "SCSS and Less as languages (colours, comments, word characters) and the CSS language server for CSS, SCSS and Less: completion of properties and values, colours, problems, hover, go to definition, references, rename, formatting. With editor 0.10.1: the outline and go to definition of a stylesheet without a server.",
+  "description": "SCSS and Less as languages (colours, comments, word characters) and the CSS language server for CSS, SCSS and Less: completion of properties and values, colours, problems, hover, go to definition, references, rename, formatting, and Prettier under Format File. With editor 0.10.1: the outline and go to definition of a stylesheet without a server.",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",

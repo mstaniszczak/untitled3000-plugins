@@ -14,7 +14,7 @@ All notable changes to this plugin are documented here. The format follows
   `PATH`; not run on save unless `format.formatters.prettier-javascript.on_save` is set.
 - Launch configuration *Jest: Current File* (`jest.js --runInBand --testTimeout=3600000 --runTestsByPath ${file}`) and the
   attach configuration *Vitest: Attach to Test Worker* (start `vitest run --inspectBrk
-  --no-file-parallelism` in a terminal first), also in the starter `launch.json`. Breakpoints in a
+  --no-file-parallelism --testTimeout=0 --hookTimeout=0` in a terminal first), also in the starter `launch.json`. Breakpoints in a
   test and in the code it tests were checked with Jest 30 and Vitest 5.
 
 ### Changed

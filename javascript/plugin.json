@@ -2,7 +2,7 @@
   "name": "javascript",
   "display_name": "JavaScript and Node.js debugging",
   "version": "0.1.0",
-  "description": "JavaScript (and TypeScript that Node runs) as a language pack: debugging with Node.js (run the current script, or attach to a process started with --inspect), and go to definition across the project's modules without a language server.",
+  "description": "JavaScript (and TypeScript that Node runs) as a language pack: debugging with Node.js (run the current script, or attach to a process started with --inspect), go to definition across the project's modules without a language server, Jest (launch) and Vitest (attach) under the debugger, and Prettier under Format File.",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",

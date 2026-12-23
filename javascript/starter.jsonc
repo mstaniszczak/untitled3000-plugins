@@ -26,7 +26,7 @@
       "cwd": "${workspaceFolder}",
     },
     {
-      "name": "Vitest: Attach to Test Worker", // first, in a terminal: npx vitest run --inspectBrk --no-file-parallelism --testTimeout=0 <file>
+      "name": "Vitest: Attach to Test Worker", // first, in a terminal: npx vitest run --inspectBrk --no-file-parallelism --testTimeout=0 --hookTimeout=0 <file>
       "type": "node",
       "request": "attach",
       "port": 9229,

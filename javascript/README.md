@@ -1,7 +1,7 @@
 # JavaScript and Node.js debugging (`javascript`)
 
-Debugging Node.js and, on editor 0.10.1, go to definition across modules without a language
-server, for [Untitled 3000](https://github.com/mstaniszczak/untitled3000).
+Debugging Node.js (with Jest and Vitest test files), Prettier as a formatter and, on editor 0.10.1,
+go to definition across modules without a language server, for [Untitled 3000](https://github.com/mstaniszczak/untitled3000).
 
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
 [bstaniszczak](https://github.com/bstaniszczak).
@@ -114,12 +114,12 @@ one in the code it tests both stop.
   and **attach** to it:
 
   ```
-  npx vitest run --inspectBrk --no-file-parallelism --testTimeout=0 path/to/file.test.ts
+  npx vitest run --inspectBrk --no-file-parallelism --testTimeout=0 --hookTimeout=0 path/to/file.test.ts
   ```
 
   then start **Vitest: Attach to Test Worker** (an attach to port 9229). It stops once at the first
   line (Vitest's own `--inspectBrk` break), then at your breakpoints in the test and the code.
-  `--testTimeout=0` keeps the test from timing out while you look around.
+  `--testTimeout=0 --hookTimeout=0` keep a test or a hook (`beforeEach` …) from timing out while you look around (a hook held at a breakpoint for 12 s still passed in Vitest 5.1 without the second flag; it is there for versions that count the time).
 
 ## Settings
 

@@ -1,7 +1,7 @@
 # CSS, SCSS and Less (`css`)
 
 SCSS and Less files and the CSS language server for [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-as a language pack. On editor 0.10.1 it also gives stylesheets an outline and go to definition
+as a language pack, with Prettier as a formatter. On editor 0.10.1 it also gives stylesheets an outline and go to definition
 when there is no language server.
 
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
@@ -74,7 +74,7 @@ Settings are `css.<key>` in `settings.jsonc` (or a project's `.untitled/project.
 | Key | Default | |
 |---|---|---|
 | `css.validate` | `true` | the server's problems for CSS, SCSS and Less |
-| `css.provide_formatter` | `true` | the server formats (Shift+Alt+F); `false` to use Prettier (*Format: Format File*) alone |
+| `css.provide_formatter` | `true` | the server formats (Shift+Alt+F); `false` = the server does not format; Prettier stays available under *Format: Format File* |
 | `css.lint.unknown_properties` | `"warning"` | `"ignore"`, `"warning"` or `"error"` |
 | `css.lint.unknown_at_rules` | `"warning"` | likewise |
 | `css.lint.empty_rules` | `"warning"` | likewise |
