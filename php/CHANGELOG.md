@@ -8,7 +8,7 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Added
 
-- The first part of the PHP language pack for editor 0.10.0 (plugin API 1.8.0), based on
+- The PHP language pack for editor 0.10.0 (plugin API 1.8.0), based on
   untitled3000#10 by bstaniszczak: the languages `php`, `twig` and `dotenv` (file names,
   `<?php` / `php` shebang detection, comments, `$` as a word character) and their colours
   (Scintilla's HTML lexer for PHP inside HTML and for files without a closing tag, and for
@@ -21,7 +21,7 @@ All notable changes to this plugin are documented here. The format follows
 - Symfony routes and Twig functions in twiggy need editor 0.10.1 (0.10.0 does not send the
   settings at start).
 - Settings `php.intelephense.*` and `php.twiggy.*`.
-- Debugging with Xdebug (second part), based on untitled3000#10 by bstaniszczak: the debugger
+- Debugging with Xdebug, based on untitled3000#10 by bstaniszczak: the debugger
   type `php` ("PHP (Xdebug)") with the launch configurations *PHP: Current File* and *PHP: Listen
   for Xdebug* (port 9003, `pathMappings`, several requests, containers), a starter `launch.json`
   with a Docker example, breakpoints, conditions, hit counts, logpoints, exception breakpoints,
