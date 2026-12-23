@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - Prettier as a formatter of CSS, SCSS and Less files (*Format: Format File*), named
@@ -58,4 +60,5 @@ All notable changes to this plugin are documented here. The format follows
   server expects one in `lsp.servers.css.settings` is ignored with a note.
 - The pack activates on CSS files too (CSS is the editor's language).
 
+[0.2.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/css/v0.2.0
 [0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/css/v0.1.0
