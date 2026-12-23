@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - The first version, based on untitled3000#10 by bstaniszczak, for editor 0.10.0 (plugin API
@@ -32,3 +34,5 @@ All notable changes to this plugin are documented here. The format follows
   malformed inspector messages are dropped; every request has a time limit; a grandchild holding
   the pipes does not delay the end; `next` does not stop in `node:` files; `module.exports = {…}`
   and `require('./x').name` in go to definition; many equal names give at most 20 answers.
+
+[0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/javascript/v0.1.0
