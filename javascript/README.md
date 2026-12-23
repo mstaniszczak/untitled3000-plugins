@@ -18,6 +18,7 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
   names declared in the open file, `this.method`. Asked only when the language server found
   nothing; a name that does not resolve gives **no answer** (no look-alike from another file).
   Not followed: `tsconfig` / `jsconfig` `paths`, links that lead out of the project, files over 1 MB.
+- **Jest and Vitest** under the debugger (see [Tests under the debugger](#tests-under-the-debugger)).
 - **Prettier** as the formatter of JavaScript and TypeScript files (*Format: Format File*): `prettier
   --stdin-filepath <file>`, so Prettier picks the parser from the file name (`.js .mjs .cjs .jsx .ts
   .tsx`) and reads the project's configuration (`.prettierrc`, `prettier.config.js`, `package.json`,
@@ -87,7 +88,37 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
 - **Node.js 22: *Pause* cannot stop a loop that calls no function** (`while (true) { n++; }`):
   Node 22 does not look for the pause request there (Node 20 and 24 do). A loop that calls a
   function, a timer or an `await` is paused as usual; *Stop* always works.
-- Not supported: Jest / Vitest runners, npm scripts as the program, `setVariable`, restart.
+- Not supported: npm scripts as the program, `setVariable`, restart. Test runners: see below.
+
+## Tests under the debugger
+
+Both are offered with the other configurations (**Debug: Select and Start Configuration…**, the
+starter `launch.json`). Checked with Jest 30 and Vitest 5 on Windows: a breakpoint in the test and
+one in the code it tests both stop.
+
+- **Jest: Current File** runs the open test file with `--runInBand` (no worker processes, which
+  this debugger cannot follow) and `--runTestsByPath` (the path is not read as a pattern, so a
+  Windows path with backslashes is fine):
+
+  ```jsonc
+  { "name": "Jest: Current File", "type": "node", "request": "launch",
+    "program": "${workspaceFolder}/node_modules/jest/bin/jest.js",
+    "args": ["--runInBand", "--runTestsByPath", "${file}"], "cwd": "${workspaceFolder}" }
+  ```
+
+  Jest must be in the project's `node_modules`; in a monorepo point `program` at its real place.
+- **Vitest cannot be launched this way**: it runs tests in a child process (or a worker thread,
+  `--pool=threads`) even with `--no-file-parallelism`, and this debugger follows only the process
+  it started, so breakpoints would never stop. Start Vitest with its own inspector in a terminal
+  and **attach** to it:
+
+  ```
+  npx vitest run --inspectBrk --no-file-parallelism --testTimeout=0 path/to/file.test.ts
+  ```
+
+  then start **Vitest: Attach to Test Worker** (an attach to port 9229). It stops once at the first
+  line (Vitest's own `--inspectBrk` break), then at your breakpoints in the test and the code.
+  `--testTimeout=0` keeps the test from timing out while you look around.
 
 ## Settings
 

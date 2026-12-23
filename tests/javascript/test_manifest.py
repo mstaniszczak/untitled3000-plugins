@@ -42,7 +42,7 @@ def test_the_starter_file_and_the_templates_are_valid_jsonc() -> None:
 
     text = (FOLDER / "starter.jsonc").read_text(encoding="utf-8")
     configs = loads("[" + text + "]")
-    assert [c["request"] for c in configs] == ["launch", "attach"]
+    assert [c["request"] for c in configs] == ["launch", "attach", "launch", "attach"]
     assert all(c["type"] == "node" for c in configs)
 
 

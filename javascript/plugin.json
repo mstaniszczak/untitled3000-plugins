@@ -18,7 +18,9 @@
         "install_hint": "the Node.js debugger needs Python (bundled with the editor) and Node.js 18 or newer - see the javascript pack's README",
         "launch_templates": [
           {"name": "Node.js: Current File", "program": "${file}", "cwd": "${workspaceFolder}"},
-          {"name": "Node.js: Attach to Process", "request": "attach", "port": 9229}
+          {"name": "Node.js: Attach to Process", "request": "attach", "port": 9229},
+          {"name": "Jest: Current File", "program": "${workspaceFolder}/node_modules/jest/bin/jest.js", "args": ["--runInBand", "--runTestsByPath", "${file}"], "cwd": "${workspaceFolder}"},
+          {"name": "Vitest: Attach to Test Worker", "request": "attach", "port": 9229}
         ],
         "starter_file": "starter.jsonc",
         "hooks": {"start": "debug:adapter_start"}

@@ -17,3 +17,17 @@
       "port": 9229,
       // "address": "127.0.0.1", // loopback addresses only
     },
+    {
+      "name": "Jest: Current File", // runs the open test file in this one process, so breakpoints in it and in the code it tests stop
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/jest/bin/jest.js",
+      "args": ["--runInBand", "--runTestsByPath", "${file}"],
+      "cwd": "${workspaceFolder}",
+    },
+    {
+      "name": "Vitest: Attach to Test Worker", // first, in a terminal: npx vitest run --inspectBrk --no-file-parallelism --testTimeout=0 <file>
+      "type": "node",
+      "request": "attach",
+      "port": 9229,
+    },

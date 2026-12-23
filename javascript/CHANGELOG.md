@@ -12,6 +12,10 @@ All notable changes to this plugin are documented here. The format follows
   `prettier-javascript`, based on untitled3000-plugins#19 by bstaniszczak: `prettier
   --stdin-filepath <file>`, the project's `node_modules/.bin/prettier` first (trusted folders), else
   `PATH`; not run on save unless `format.formatters.prettier-javascript.on_save` is set.
+- Launch configuration *Jest: Current File* (`jest.js --runInBand --runTestsByPath ${file}`) and the
+  attach configuration *Vitest: Attach to Test Worker* (start `vitest run --inspectBrk
+  --no-file-parallelism` in a terminal first), also in the starter `launch.json`. Breakpoints in a
+  test and in the code it tests were checked with Jest 30 and Vitest 5.
 
 ### Changed
 
