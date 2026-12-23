@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
 import shlex
 import sys
@@ -29,6 +30,7 @@ TOOL = "phpstan"
 #: the project's own copy, searched in a trusted folder only
 PROJECT_DIRS = ("vendor/bin",)
 DEFAULT_TIMEOUT = 60.0
+MAX_TIMEOUT = 3600.0
 SEVERITIES = ("error", "warning", "info", "hint")
 #: what is read from the tool: the report of a big project is megabytes, anything above this
 #: is a runaway (the run is ended and reported)
@@ -70,14 +72,24 @@ class Settings:
         type counts as not set."""
         on_save = get("phpstan.on_save", True)
         timeout = get("phpstan.timeout_s", DEFAULT_TIMEOUT)
-        if isinstance(timeout, bool) or not isinstance(timeout, int | float) or timeout <= 0:
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, int | float)
+            or not math.isfinite(timeout)
+            or not 1 <= timeout <= MAX_TIMEOUT
+        ):
             timeout = DEFAULT_TIMEOUT
         severity = get("phpstan.severity", "warning")
         extra = get("phpstan.extra_args", [])
         extra_args: tuple[str, ...] = ()
         if isinstance(extra, str):
             with contextlib.suppress(ValueError):
-                extra_args = tuple(shlex.split(extra))
+                # on Windows a backslash is a path separator: no escapes, quotes stripped
+                words = shlex.split(extra, posix=not WINDOWS)
+                extra_args = tuple(
+                    w[1:-1] if WINDOWS and len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w
+                    for w in words
+                )
         elif isinstance(extra, list) and all(isinstance(a, str) for a in extra):
             extra_args = tuple(extra)
         return cls(
@@ -136,13 +148,18 @@ def file_of(key: str) -> str:
     return key[:cut] if cut != -1 and key.endswith(")") else key
 
 
+MAX_STARTS = 50  # places in the output a JSON object is tried from
+
+
 def _json_object(output: str) -> dict[str, Any]:
     """The report in ``output``: other text around it (PHP's own warnings) is skipped."""
     start = output.find("{")
-    while start != -1:
+    for _ in range(MAX_STARTS):
+        if start == -1:
+            break
         try:
             data, _end = json.JSONDecoder().raw_decode(output, start)
-        except ValueError:
+        except (ValueError, RecursionError, MemoryError):
             start = output.find("{", start + 1)
             continue
         if isinstance(data, dict) and ("files" in data or "totals" in data):
@@ -167,7 +184,10 @@ def _finding(item: Any) -> Finding | None:
 def parse_report(output: str) -> Report:
     """The report in ``output``; :class:`ReportError` when there is none. At most
     :data:`MAX_FINDINGS` findings are kept."""
-    data = _json_object(output)
+    try:
+        data = _json_object(output)
+    except (RecursionError, MemoryError):
+        raise ReportError("the report is too deeply nested") from None
     files: dict[str, list[Finding]] = {}
     kept = 0
     truncated = False
@@ -229,6 +249,11 @@ def _locate(value: str, root: Path, trusted: bool) -> str | None:
     return find_program(value, os.environ.get("PATH", os.defpath).split(os.pathsep))
 
 
+def _runnable_on_windows(exe: str) -> bool:
+    pathext = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").lower().split(";")
+    return exe.lower().endswith(tuple(e for e in pathext if e.startswith(".")))
+
+
 def resolve(root: Path, settings: Settings, *, trusted: bool) -> tuple[str, ...]:
     """The command prefix to run (blocking file checks: not on the GUI thread):
     ``tool_path``, else the project's ``vendor/bin/phpstan``, else ``phpstan`` on ``PATH``.
@@ -237,6 +262,11 @@ def resolve(root: Path, settings: Settings, *, trusted: bool) -> tuple[str, ...]
         exe = _locate(settings.tool_path[0], root, trusted)
         if exe is None:
             raise ConfigError(f"phpstan.tool_path {settings.tool_path[0]!r} not found")
+        if WINDOWS and not _runnable_on_windows(exe):
+            raise ConfigError(
+                f"phpstan.tool_path {settings.tool_path[0]!r} is not a program Windows can "
+                'run (.exe, .bat, .cmd): use ["php", "phpstan.phar"] for a phar'
+            )
         return (exe, *settings.tool_path[1:])
     if trusted:
         found = find_program(TOOL, [str(root / d) for d in PROJECT_DIRS])
@@ -257,6 +287,7 @@ class Result:
     message: str = ""  # why it failed (one line)
     detail: str = ""  # the command and what the tool said, for the log
     missing: bool = False  # the failure is "PHPStan is not installed"
+    excluded: bool = False  # the configuration excludes every file asked for: no findings
 
 
 def build_args(extra: Sequence[str], files: Sequence[Path]) -> list[str]:
@@ -270,16 +301,25 @@ def build_args(extra: Sequence[str], files: Sequence[Path]) -> list[str]:
     ]
 
 
-def _first_line(text: str) -> str:
-    for line in text.splitlines():
-        if line.strip():
-            return line.strip()[:200]
-    return ""
+def _message(*outputs: str) -> str:
+    """What PHPStan said about a failure: the first ``[ERROR]`` line, else the first line
+    that is not blank and not a ``Note:`` (it prints which configuration it uses first)."""
+    lines = [ln.strip() for text in outputs for ln in text.splitlines() if ln.strip()]
+    for line in lines:
+        if "[ERROR]" in line:
+            return line[:200]
+    for line in lines:
+        if not line.startswith("Note:"):
+            return line[:200]
+    return "no message"
 
 
-async def _read(stream: asyncio.StreamReader | None, limit: int, over: asyncio.Event) -> bytes:
-    """Everything up to ``limit`` bytes; more sets ``over`` (and the rest is thrown away, so
-    the tool never blocks on a full pipe)."""
+async def _read(
+    stream: asyncio.StreamReader | None, limit: int, over: asyncio.Event | None
+) -> bytes:
+    """Everything up to ``limit`` bytes; more sets ``over`` (when given; else the excess is
+    just dropped). The rest is read and thrown away, so the tool never blocks on a full
+    pipe."""
     chunks: list[bytes] = []
     size = 0
     while stream is not None:
@@ -289,7 +329,7 @@ async def _read(stream: asyncio.StreamReader | None, limit: int, over: asyncio.E
         if size < limit:
             chunks.append(chunk[: limit - size])
         size += len(chunk)
-        if size > limit:
+        if size > limit and over is not None:
             over.set()
     return b"".join(chunks)
 
@@ -303,7 +343,7 @@ async def run_tool(
     proc = await procs.spawn(argv, cwd, env)
     over = asyncio.Event()
     out_task = asyncio.ensure_future(_read(proc.stdout, MAX_OUTPUT, over))
-    err_task = asyncio.ensure_future(_read(proc.stderr, MAX_STDERR, over))
+    err_task = asyncio.ensure_future(_read(proc.stderr, MAX_STDERR, None))
     watcher = asyncio.ensure_future(over.wait())
     waiter = asyncio.ensure_future(proc.wait())
     problem = ""
@@ -329,7 +369,7 @@ def _check_cmd_arguments(argv: Sequence[str]) -> None:
     """A ``.bat`` / ``.cmd`` program runs through ``cmd.exe``, which reads ``&`` ``|`` ``%`` …
     in an argument as syntax: a file named ``a&calc&.php`` must not run anything."""
     if WINDOWS and argv[0].lower().endswith((".bat", ".cmd")):
-        for arg in argv[1:]:
+        for arg in argv:
             if _CMD_SPECIAL & set(arg):
                 raise RefusedPath(
                     f"not analysed: {arg!r} has a character cmd.exe would read as a command"
@@ -340,7 +380,10 @@ async def analyse(
     root: Path, files: Sequence[Path], settings: Settings, *, trusted: bool
 ) -> Result:
     """One PHPStan run in ``root`` for ``files`` (empty: the paths of the project's
-    configuration). Never raises for a failed tool."""
+    configuration). Never raises for a failed tool. Not in an untrusted folder at all: the
+    project's configuration and bootstrap files are code, whatever program runs."""
+    if not trusted:
+        return Result(None, "this folder is not trusted: PHPStan is not run")
     try:
         prefix = await asyncio.to_thread(resolve, root, settings, trusted=trusted)
     except ToolNotFound as e:
@@ -368,9 +411,12 @@ async def analyse(
     if problem == "output":
         return Result(None, f"stopped: more than {MAX_OUTPUT >> 20} MB of output", detail)
     try:
-        parsed = parse_report(stdout)
+        parsed = await asyncio.to_thread(parse_report, stdout)
     except ReportError:
-        said = _first_line(stderr) or _first_line(stdout) or "no message"
+        if files and "No files found to analyse" in stdout + stderr:
+            # phpstan.neon (excludePaths) leaves the file out: not a failure
+            return Result(Report(), detail=detail, excluded=True)
+        said = _message(stderr, stdout)
         return Result(None, f"failed (exit {code}): {said}", f"{detail}\n{stdout[:4000]}")
     if not parsed.files and parsed.errors and code not in (0, FOUND):
         return Result(None, f"failed: {parsed.errors[0][:200]}", detail)

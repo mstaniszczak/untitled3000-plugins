@@ -177,11 +177,15 @@ def test_tool_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     phar.write_text("x", encoding="ascii")
     s = _settings(**{"phpstan.tool_path": [sys.executable, "tools/phpstan.phar"]})
     assert phpstan.resolve(tmp_path, s, trusted=True) == (sys.executable, "tools/phpstan.phar")
-    # a path relative to the project is the project's word: not in an untrusted folder
     rel = _settings(**{"phpstan.tool_path": "tools/phpstan.phar"})
-    assert phpstan.resolve(tmp_path, rel, trusted=True) == (str(phar),)
-    with pytest.raises(phpstan.ConfigError):
-        phpstan.resolve(tmp_path, rel, trusted=False)
+    if WINDOWS:  # a phar is not a program there: said up front, not as "cannot start"
+        with pytest.raises(phpstan.ConfigError, match="not a program Windows can run"):
+            phpstan.resolve(tmp_path, rel, trusted=True)
+    else:
+        assert phpstan.resolve(tmp_path, rel, trusted=True) == (str(phar),)
+        # a path relative to the project is the project's word: not in an untrusted folder
+        with pytest.raises(phpstan.ConfigError):
+            phpstan.resolve(tmp_path, rel, trusted=False)
     with pytest.raises(phpstan.ConfigError):
         phpstan.resolve(tmp_path, _settings(**{"phpstan.tool_path": "nope-phpstan"}), trusted=True)
 
@@ -205,6 +209,17 @@ elif mode == "garbage":
     sys.exit(255)
 elif mode == "config":
     print(json.dumps({"totals": {}, "files": {}, "errors": ["Invalid configuration"]}))
+    sys.exit(1)
+elif mode == "nofiles":
+    print(" Note: Using configuration file /p/phpstan.neon.")
+    print()
+    print(" [ERROR] No files found to analyse.")
+    sys.exit(1)
+elif mode == "noisy":
+    sys.stderr.write("w" * 500000)
+    sys.stderr.flush()
+    files = {args[-1]: {"errors": 1, "messages": [{"message": "m", "line": 1}]}}
+    print(json.dumps({"totals": {}, "errors": [], "files": files}))
     sys.exit(1)
 elif mode == "hang":
     open(args[0], "w").write(str(os.getpid()))
@@ -353,3 +368,65 @@ def test_a_batch_program_is_not_given_a_name_cmd_would_run(tmp_path: Path) -> No
     risky = tmp_path / "a&calc&.php"
     result = asyncio.run(phpstan.analyse(tmp_path, [risky], s, trusted=True))
     assert result.report is None and "cmd.exe" in result.message
+
+
+# -- trust, messages, limits -------------------------------------------------------------------
+def test_an_untrusted_folder_runs_nothing_whatever_the_program(tool: Path, tmp_path: Path) -> None:
+    pidfile = tmp_path / "pid"
+    s = _settings(**{"phpstan.tool_path": [sys.executable, str(tool), "hang", str(pidfile)]})
+    result = asyncio.run(phpstan.analyse(tmp_path, [], s, trusted=False))
+    assert result.report is None and "not trusted" in result.message
+    assert not pidfile.exists()  # nothing was started
+
+
+@pytest.mark.skipif(not WINDOWS, reason="cmd.exe")
+def test_a_batch_program_with_a_special_character_in_its_own_path_is_refused(
+    tmp_path: Path,
+) -> None:
+    bat = _program(tmp_path / "x&cd&y")  # no space: list2cmdline would not quote it
+    s = _settings(**{"phpstan.tool_path": str(bat)})
+    result = asyncio.run(phpstan.analyse(tmp_path, [], s, trusted=True))
+    assert result.report is None and "cmd.exe" in result.message
+
+
+def test_a_file_the_configuration_excludes_is_not_a_failure(tool: Path, tmp_path: Path) -> None:
+    result = _run(tool, "nofiles", root=tmp_path, files=[tmp_path / "A.php"])
+    assert result.report is not None and result.excluded and result.report.count == 0
+    project = _run(tool, "nofiles", root=tmp_path)  # a project run with nothing is a failure
+    assert project.report is None and "No files found" in project.message
+
+
+def test_the_failure_message_skips_the_note_about_the_configuration() -> None:
+    out = "Note: Using configuration file /p/phpstan.neon.\n\n [ERROR] Bad thing happened.\n"
+    assert phpstan._message("", out) == "[ERROR] Bad thing happened."
+    assert phpstan._message("Note: Using configuration file /p.\n", "Boom\n") == "Boom"
+    assert phpstan._message("Note: only\n") == "no message" and phpstan._message("") == "no message"
+
+
+@pytest.mark.parametrize("value", [0, 0.5, -1, 3601, float("nan"), float("inf"), "5", True])
+def test_the_timeout_is_one_second_to_an_hour(value: object) -> None:
+    assert _settings(**{"phpstan.timeout_s": value}).timeout_s == 60.0
+    assert _settings(**{"phpstan.timeout_s": 3600}).timeout_s == 3600.0
+
+
+def test_extra_args_as_a_string_on_windows_keep_backslashes_and_lose_quotes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(phpstan, "WINDOWS", True)
+    s = _settings(**{"phpstan.extra_args": '-c "C:\\a b\\p.neon" --level=5'})
+    assert s.extra_args == ("-c", "C:\\a b\\p.neon", "--level=5")
+
+
+def test_a_deeply_nested_or_endless_output_is_a_report_error_not_a_crash() -> None:
+    with pytest.raises(phpstan.ReportError):
+        phpstan.parse_report("{" * 100000)
+    with pytest.raises(phpstan.ReportError):
+        phpstan.parse_report("{x} " * 100000 + '{"files": {}}')  # beyond MAX_STARTS tries
+
+
+def test_a_noisy_stderr_does_not_end_the_run(
+    tool: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(phpstan, "MAX_STDERR", 1000)
+    result = _run(tool, "noisy", root=tmp_path, files=[tmp_path / "A.php"])
+    assert result.report is not None and result.report.count == 1

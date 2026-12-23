@@ -4,6 +4,7 @@ shown and cleared. The runs themselves are answered by hand (``Job.finish``)."""
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +51,7 @@ class Job:
 @dataclass
 class Ctx:
     trusted: bool = True
+    root: Path = ROOT
     values: dict[str, Any] = field(default_factory=dict)
     jobs: list[Job] = field(default_factory=list)
     calls: list[list[Path]] = field(default_factory=list)
@@ -76,7 +78,7 @@ class Ctx:
 
     @property
     def window(self) -> Any:
-        return SimpleNamespace(project_root=ROOT, status_message=self.messages.append)
+        return SimpleNamespace(project_root=self.root, status_message=self.messages.append)
 
     @property
     def log(self) -> Any:
@@ -352,3 +354,107 @@ def test_disposing_cancels_the_runs(ctx: Ctx) -> None:
     save(ctx, "A.php")
     ctx.dispose()
     assert ctx.jobs[0].cancelled
+
+
+def test_trust_taken_away_between_a_run_and_the_next_drops_the_queue(ctx: Ctx) -> None:
+    make(ctx)
+    save(ctx, "A.php")
+    save(ctx, "B.php")
+    ctx.trusted = False
+    ctx.jobs[0].finish(found({"A.php": [finding()]}))
+    assert len(ctx.jobs) == 1  # B was not started
+    assert "not trusted" in ctx.messages[-1]
+    ctx.trusted = True
+    save(ctx, "B.php")  # nothing is stuck
+    assert len(ctx.jobs) == 2
+
+
+def test_trust_taken_away_during_a_run_stops_it_and_removes_the_findings(ctx: Ctx) -> None:
+    make(ctx)
+    save(ctx, "A.php")
+    ctx.jobs[0].finish(found({"A.php": [finding()]}))
+    save(ctx, "B.php")
+    save(ctx, "C.php")
+    ctx.trusted = False
+    ctx.handlers["trust_changed"](None)
+    assert ctx.jobs[1].cancelled and ctx.collection.items[path("A.php")] == []
+    ctx.jobs[1].finish(found({"B.php": [finding()]}))  # a late answer: dropped
+    assert path("B.php") not in ctx.collection.items and len(ctx.jobs) == 2
+    ctx.trusted = True
+    ctx.handlers["trust_changed"](None)  # trusted again: nothing to do
+    save(ctx, "A.php")
+    assert len(ctx.jobs) == 3
+
+
+def test_findings_outside_the_project_are_not_shown_and_counted(ctx: Ctx) -> None:
+    make(ctx)
+    command(ctx, "analyse_project")
+    outside = str(ROOT.parent / "other" / "X.php")
+    inside = phpstan.Report(
+        {
+            str(ROOT / "A.php"): (finding(),),
+            outside: (finding(), finding()),
+            "/app/src/Y.php": (finding(),),
+        }
+    )
+    ctx.jobs[0].finish(phpstan.Result(inside))
+    assert set(ctx.collection.items) == {path("A.php")}
+    assert "3 in files outside the project" in ctx.messages[-1]
+
+
+def test_a_relative_path_of_the_report_is_the_projects(ctx: Ctx) -> None:
+    make(ctx)
+    command(ctx, "analyse_project")
+    ctx.jobs[0].finish(phpstan.Result(phpstan.Report({"src/A.php": (finding(),)})))
+    assert set(ctx.collection.items) == {path("src/A.php")}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows paths")
+def test_the_case_of_a_windows_path_does_not_matter(ctx: Ctx) -> None:
+    make(ctx)
+    command(ctx, "analyse_project")
+    ctx.jobs[0].finish(
+        phpstan.Result(phpstan.Report({str(ROOT).swapcase() + "\\A.php": (finding(),)}))
+    )
+    assert len(ctx.collection.items) == 1
+
+
+def test_a_file_the_configuration_excludes_loses_its_findings_without_a_warning(ctx: Ctx) -> None:
+    make(ctx)
+    save(ctx, "A.php")
+    ctx.jobs[0].finish(found({"A.php": [finding()]}))
+    save(ctx, "A.php")
+    ctx.jobs[1].finish(phpstan.Result(phpstan.Report(), excluded=True))
+    assert ctx.collection.items[path("A.php")] == [] and ctx.logged == [] and ctx.messages == []
+
+
+def test_a_queued_command_keeps_its_answer(ctx: Ctx) -> None:
+    make(ctx)
+    save(ctx, "A.php")
+    command(ctx, "analyse_file")  # waits behind the save's run
+    assert len(ctx.jobs) == 1
+    ctx.jobs[0].finish(found())
+    ctx.messages.clear()
+    ctx.jobs[1].finish(found({"src/A.php": [finding()]}))
+    assert ctx.messages[-1].endswith("1 finding in A.php")
+
+
+def test_findings_are_kept_per_project(ctx: Ctx) -> None:
+    make(ctx)
+    save(ctx, "A.php")
+    ctx.jobs[0].finish(found({"A.php": [finding()]}))
+    ctx.root = ROOT.parent / "other"
+    ctx.handlers["file_saved"](SimpleNamespace(path=ctx.root / "B.php"))
+    ctx.jobs[1].finish(phpstan.Result(phpstan.Report()))  # nothing in the other project
+    command(ctx, "analyse_project")
+    ctx.jobs[2].finish(phpstan.Result(phpstan.Report()))  # a project run there
+    assert ctx.collection.items[path("A.php")] != []  # the first project keeps its own
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="WSL paths")
+def test_a_wsl_project_is_refused_once(ctx: Ctx) -> None:
+    ctx.root = Path("\\\\wsl.localhost\\Ubuntu\\home\\me\\shop")
+    make(ctx)
+    ctx.handlers["file_saved"](SimpleNamespace(path=ctx.root / "A.php"))
+    ctx.handlers["file_saved"](SimpleNamespace(path=ctx.root / "B.php"))
+    assert ctx.jobs == [] and len(ctx.messages) == 1 and "WSL" in ctx.messages[0]

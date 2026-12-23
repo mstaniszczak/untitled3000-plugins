@@ -253,8 +253,12 @@ require friendsofphp/php-cs-fixer` (it must be on `PATH`).
   `declare_strict_types`, import ordering or risky rules change the code), and PHP starts slowly.
   To format on save: `"format": {"formatters": {"php-cs-fixer": {"on_save": true}}}` in
   `settings.jsonc` (the editor's `format.on_save` must stay on). A file with a syntax error is
-  left unchanged (the tool lints first and skips it); a wrong configuration shows its message in
-  the status bar. `format.formatters.php-cs-fixer.command` replaces the command (for example
+  left unchanged (the tool lints first and skips it, silently); a wrong configuration shows the
+  first line of the tool's message in the status bar.
+  **Before you turn on format on save:** only a configuration in the editor's project folder is
+  used (the folder the tool runs in, not the file's own folder), and the `Finder` of that
+  configuration (its `exclude` / `notPath` rules) does **not** apply, because the tool is given
+  the file itself: a file your project leaves out of formatting is formatted anyway. `format.formatters.php-cs-fixer.command` replaces the command (for example
   `["php", "tools/php-cs-fixer.phar", "fix", "--quiet", "--no-interaction", "--using-cache=no",
   "${file}"]`).
 
@@ -269,13 +273,18 @@ its `phpstan.neon` / `phpstan.neon.dist` decides the level and the paths. The pa
 project folder (else `phpstan` on `PATH`).
 
 - PHPStan reads the files **on disk**: unsaved edits are not analysed.
-- **Trusted folders only**: PHPStan loads the project's code (autoloader, bootstrap files,
+- **Trusted folders only**, never anywhere else (not from `PATH` either): trusting is checked
+  before every run, and taking the trust away stops what runs and removes the problems. PHPStan loads the project's code (autoloader, bootstrap files,
   extensions). In an untrusted folder the status bar says so once, not on every save. A project
   without PHPStan gets one quiet hint per session.
 - Bounded: one run at a time per project (files saved meanwhile are analysed together in the
   next run; *Analyse Project* replaces a running analysis), at most `php.phpstan.timeout_s`
   seconds (default 60; the process and what it started are ended), at most 16 MB of output and 5000
   findings. It never blocks the editor.
+- Only files inside the project folder are shown: PHPStan running in a container reports
+  paths of the container, which are not supported (the status text counts such findings). A
+  file the configuration excludes (`excludePaths`) simply has no problems. Projects inside WSL
+  (`\\wsl$`) are not supported.
 - A file that is clean loses its problems; the findings of other files stay until their own run.
 - On Windows the project's `vendor/bin/phpstan.bat` runs through `cmd.exe`: a file whose name
   has a character that `cmd.exe` reads as a command (`&`, `%`, `^` ...) is not analysed.
@@ -293,9 +302,9 @@ All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per proj
 | `php.intelephense.max_file_size` | `5000000` | PHP files larger than this (bytes) are not indexed; at most `100000000` |
 | `php.debug.php_executable` | `""` | the PHP the debugger runs scripts with; empty = `php` on `PATH`. The launch key `runtimeExecutable` wins. Machine setting |
 | `php.phpstan.on_save` | `true` | analyse a PHP file with PHPStan after each save (trusted folders) |
-| `php.phpstan.timeout_s` | `60` | seconds one PHPStan run may take |
+| `php.phpstan.timeout_s` | `60` | seconds one PHPStan run may take (1 to 3600) |
 | `php.phpstan.severity` | `"warning"` | how findings are shown: `error`, `warning`, `info` or `hint` |
-| `php.phpstan.extra_args` | `[]` | extra arguments for `phpstan analyse` (`["--memory-limit=1G"]`, `["-c", "tools/phpstan.neon"]`); a list or one string. Machine setting |
+| `php.phpstan.extra_args` | `[]` | extra arguments for `phpstan analyse` (`["--memory-limit=1G"]`, `["-c", "tools/phpstan.neon"]`); prefer a list (a string is split like a shell, on Windows without backslash escapes). Machine setting |
 | `php.phpstan.tool_path` | `""` | the phpstan to run instead of the lookup: a path, a command or a list like `["php", "phpstan.phar"]`. Machine setting |
 | `php.twiggy.framework` | `"symfony"` | `symfony`, `craft`, `twig` or `ignore` (`ignore` in an untrusted folder or when it cannot work, see above) |
 | `php.twiggy.php_executable` | `""` | the PHP twiggy runs the project's `bin/console` with (not phpactor's); empty = `php` on `PATH`. A relative path is relative to the project. Machine setting |

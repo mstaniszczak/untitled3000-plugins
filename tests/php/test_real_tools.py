@@ -105,9 +105,9 @@ def test_a_bad_configuration_is_a_message(project: Path) -> None:
 
 @needs_phpstan
 def test_the_time_limit_ends_the_real_tool(project: Path) -> None:
-    s = _settings(PHP, PHPSTAN, **{"phpstan.timeout_s": 0.2})
+    s = _settings(PHP, PHPSTAN, **{"phpstan.timeout_s": 1})
     result = asyncio.run(phpstan.analyse(project, [], s, trusted=True))
-    assert result.report is None and "stopped after 0.2 s" in result.message
+    assert result.report is None and "stopped after 1 s" in result.message
 
 
 # -- PHP CS Fixer, started the way the editor starts a ``temp_file`` formatter ------------------
@@ -177,3 +177,14 @@ def test_php_cs_fixer_does_not_write_the_fixed_text_to_stdout() -> None:
         input="<?php\n$a=1;\n", capture_output=True, text=True, timeout=120,
     )  # fmt: skip
     assert "$a = 1;" not in done.stdout and done.returncode == 8
+
+
+@needs_phpstan
+def test_a_file_excluded_by_the_configuration_is_not_a_failure(project: Path) -> None:
+    (project / "phpstan.neon").write_text(
+        "parameters:\n    level: 5\n    paths:\n        - src\n    excludePaths:\n"
+        "        - src/Bad.php\n"
+    )
+    s = _settings(PHP, PHPSTAN, **{"phpstan.timeout_s": 120})
+    result = asyncio.run(phpstan.analyse(project, [project / "src" / "Bad.php"], s, trusted=True))
+    assert result.report is not None and result.excluded, result.message + result.detail

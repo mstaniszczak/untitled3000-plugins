@@ -14,6 +14,8 @@ Based on untitled3000-plugins#19 by bstaniszczak.
 from __future__ import annotations
 
 import contextlib
+import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,7 @@ class Run:
     project: bool = False  # the running run analyses the whole project
     pending: set[Path] = field(default_factory=set)  # saved while a run was going
     token: int = 0  # tells a finished run from one that was replaced
+    announce: bool = False  # a queued run is owed an answer in the status bar
 
 
 class Checker:
@@ -46,9 +49,10 @@ class Checker:
         self.ctx = ctx
         self.collection = ctx.diagnostics(SOURCE)
         self._runs: dict[Path, Run] = {}
-        self._shown: set[str] = set()  # the files that show findings of ours
+        self._shown: dict[Path, set[str]] = {}  # per project: files that show findings of ours
         self._told_untrusted = False
         self._told_missing = False
+        self._told_wsl = False
 
     def activate(self) -> None:
         commands = self.ctx.commands
@@ -80,6 +84,13 @@ class Checker:
             if not quiet:
                 self._status(f"{LABEL}: open the project's folder first")
             return False
+        if sys.platform == "win32" and str(root).lower().startswith(
+            ("\\\\wsl$", "\\\\wsl.localhost")
+        ):
+            if not (quiet and self._told_wsl):
+                self._told_wsl = True
+                self._status(f"{LABEL}: projects inside WSL are not supported")
+            return False
         if not self._trusted(root):
             if not (quiet and self._told_untrusted):
                 self._told_untrusted = True
@@ -91,7 +102,21 @@ class Checker:
         return True
 
     def _on_trust_changed(self, _event: Any) -> None:
+        """Whatever runs or waits in a folder that is no longer trusted ends, and what it
+        showed goes (PHPStan's findings came from running the project's code)."""
         self._told_untrusted = False
+        for root in {*self._runs, *self._shown}:
+            if self._trusted(root):
+                continue
+            run = self._runs.pop(root, None)
+            if run is not None:
+                run.pending.clear()
+                self._cancel(run)
+            self._clear_root(root)
+
+    def _clear_root(self, root: Path) -> None:
+        for name in self._shown.pop(root, set()):
+            self.collection.set(name, [])
 
     # -- commands, events -----------------------------------------------------------------
     def analyse_file_command(self, c: api.CommandContext) -> None:
@@ -137,9 +162,11 @@ class Checker:
         if file is None:
             self._cancel(run)
             run.pending.clear()
+            run.announce = False
             self._start(root, run, [], announce)
         elif run.task is not None:
             run.pending.add(file)
+            run.announce = run.announce or announce
         else:
             self._start(root, run, [file], announce)
 
@@ -174,10 +201,13 @@ class Checker:
             run.task = task
 
     def _next(self, root: Path, run: Run) -> None:
+        if run.pending and not self._usable(root, quiet=True):
+            run.pending.clear()  # the trust was taken away meanwhile
         if run.pending:
             batch = sorted(run.pending)[:MAX_BATCH]
             run.pending.difference_update(batch)
-            self._start(root, run, batch, announce=False)
+            announce, run.announce = run.announce, False
+            self._start(root, run, batch, announce=announce)
         elif self._runs.get(root) is run:
             del self._runs[root]
 
@@ -200,19 +230,27 @@ class Checker:
             return
         severity: api.DiagnosticSeverity = self.settings().severity  # type: ignore[assignment]
         by_file: dict[str, tuple[phpstan.Finding, ...]] = {}
+        outside = 0
+        base = os.path.normcase(os.path.abspath(root))
         for name, found in result.report.files.items():
-            path = Path(name)
-            key = str(path if path.is_absolute() else root / path)
-            by_file[key] = (*by_file.get(key, ()), *found)
-        # a project run replaces everything; a file run those files (and what it reports for
-        # others, e.g. a trait the file uses)
-        stale = set(self._shown) if not files else {str(f) for f in files}
+            full = os.path.abspath(name if os.path.isabs(name) else os.path.join(root, name))
+            norm = os.path.normcase(full)
+            if norm != base and not norm.startswith(base.rstrip(os.sep) + os.sep):
+                outside += len(found)  # a path of a container, another folder: not ours
+                continue
+            by_file[full] = (*by_file.get(full, ()), *found)
+        shown = self._shown.setdefault(root, set())
+        # a project run replaces everything of the project; a file run those files (and what
+        # it reports for others, e.g. a trait the file uses)
+        stale = set(shown) if not files else {os.path.abspath(f) for f in files}
+        if result.excluded:  # the configuration excludes the file: nothing to show
+            by_file = {}
         for name in stale - by_file.keys():
             self.collection.set(name, [])
-            self._shown.discard(name)
+            shown.discard(name)
         for name, found in by_file.items():
             self.collection.set(name, to_diagnostics(found, severity))
-            self._shown.add(name)
+            shown.add(name)
         for problem in result.report.errors:
             self.ctx.log.warning(f"{LABEL}: {problem}")
         if announce or result.report.errors or result.report.truncated:
@@ -221,6 +259,8 @@ class Checker:
             text = f"{LABEL}: {count} finding{'s' * (count != 1)} in {what}"
             if result.report.truncated:
                 text += f" (only the first {phpstan.MAX_FINDINGS} are shown)"
+            if outside:
+                text += f" ({outside} in files outside the project, not shown)"
             if result.report.errors:
                 text += f"; {result.report.errors[0]}"
             self._status(text)
