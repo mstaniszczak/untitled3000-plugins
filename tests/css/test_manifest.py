@@ -35,7 +35,7 @@ def _registry() -> SyntaxRegistry:
 def test_editor_accepts_the_plugin_folder() -> None:
     m = _manifest()
     assert m.warnings == () and m.min_editor_version == "0.10.0"
-    assert m.version == "0.1.0" and m.author == "bstaniszczak"
+    assert m.author == "bstaniszczak"  # the version is checked by tools/release_plugin.py
     assert [str(f) for f in scan_plugin(FOLDER)] == []
     assert {x.id for x in m.pack.languages} == {"scss", "less"}
     assert {x.language for x in m.pack.lexers} == {"scss", "less"}

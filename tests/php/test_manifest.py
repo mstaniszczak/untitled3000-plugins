@@ -35,7 +35,7 @@ def test_editor_accepts_the_plugin_folder() -> None:
     # warning there, and the only one the pack may have
     assert [w for w in m.warnings if "can_pause" not in w] == []
     assert m.min_editor_version == "0.10.0"
-    assert m.version == "0.1.0" and m.author == "bstaniszczak"
+    assert m.author == "bstaniszczak"  # the version is checked by tools/release_plugin.py
     assert [str(f) for f in scan_plugin(FOLDER)] == []
     assert {x.id for x in m.pack.languages} == {"php", "twig", "dotenv"}
     assert {x.language for x in m.pack.lexers} == {"php", "twig", "dotenv"}

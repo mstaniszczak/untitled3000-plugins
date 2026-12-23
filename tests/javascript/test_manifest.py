@@ -18,7 +18,7 @@ def test_editor_accepts_the_plugin_folder() -> None:
         FOLDER, editor_version=version("untitled3000"), expected_name="javascript"
     )
     assert m.warnings == () and m.min_editor_version == "0.10.0"
-    assert m.version == "0.1.0" and m.author == "bstaniszczak"
+    assert m.author == "bstaniszczak"  # the version is checked by tools/release_plugin.py
     assert [str(f) for f in scan_plugin(FOLDER)] == []
     # the editor's own javascript / typescript syntax and server are used, none is declared twice
     assert m.pack.languages == () and m.pack.lexers == () and m.pack.servers == ()
