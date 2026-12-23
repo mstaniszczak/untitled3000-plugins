@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,20 @@ TIMEOUT = 30
 SRC = (
     "BORDER = $d020\nstart:  lda #$00\n        sta BORDER\nloop    lda ($fb),y\n        bne loop\n"
 )
+
+
+def built(prg: Path, *needles: bytes) -> Callable[[], bool]:
+    """True once ``prg`` has its load address (and every ``needles``): a build writes the file
+    in steps, so "it exists" can still mean "it is empty"."""
+
+    def ready() -> bool:
+        try:
+            data = prg.read_bytes()
+        except OSError:
+            return False
+        return data[:2] == b"\x01\x08" and all(n in data for n in needles)
+
+    return ready
 
 
 def focused(frame: Any) -> dict[str, Any]:
@@ -93,8 +107,7 @@ def test_build_with_acme(frame: Any, tmp_path: Path) -> None:
     frame.focus_view(view)
     assert frame.run_command("c64_asm.build")
     prg = tmp_path / "build" / "border.prg"
-    assert pump(prg.exists, timeout=TIMEOUT)
-    assert prg.read_bytes()[:2] == b"\x01\x08"
+    assert pump(built(prg), timeout=TIMEOUT)
     pane = frame.problems
     pane.ensure_built()
     view.SetText("*= $0801\nstart   sta BORDR\n")
@@ -345,8 +358,8 @@ def test_a_ca65_file(frame: Any, tmp_path: Path) -> None:
         return
     assert frame.run_command("c64_asm.build")
     prg = tmp_path / "build" / "game.prg"
-    assert pump(prg.exists, timeout=TIMEOUT)
-    assert prg.read_bytes()[:2] == b"\x01\x08" and b"\x9e2061" in prg.read_bytes()[:16]
+    assert pump(built(prg, b"\x9e2061"), timeout=TIMEOUT)
+    assert b"\x9e2061" in prg.read_bytes()[:16]
     if not shutil.which("x64sc"):
         return
     posted: list[Any] = []
@@ -417,8 +430,7 @@ def test_a_basic_file(frame: Any, tmp_path: Path) -> None:
     view.SetText(BAS.replace("gosub 99", "end"))
     assert frame.run_command("c64_asm.build")
     prg = tmp_path / "build" / "game.prg"
-    assert pump(prg.exists, timeout=TIMEOUT)
-    assert prg.read_bytes()[:2] == b"\x01\x08" and b"\x97 53280,0" in prg.read_bytes()
+    assert pump(built(prg, b"\x97 53280,0"), timeout=TIMEOUT)
 
 
 def test_a_structured_basic_file(frame: Any, tmp_path: Path) -> None:
@@ -440,8 +452,7 @@ def test_a_structured_basic_file(frame: Any, tmp_path: Path) -> None:
     frame.focus_view(view)
     assert frame.run_command("c64_asm.build")
     prg = tmp_path / "build" / "game.prg"
-    assert pump(prg.exists, timeout=TIMEOUT)
-    assert prg.read_bytes()[:2] == b"\x01\x08"
+    assert pump(built(prg), timeout=TIMEOUT)
     if not shutil.which("x64sc"):
         return
     posted: list[Any] = []

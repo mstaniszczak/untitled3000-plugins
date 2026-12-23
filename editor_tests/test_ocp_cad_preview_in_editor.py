@@ -567,8 +567,12 @@ def test_a_debug_stop_shows_the_shapes(frame: Any, tmp_path: Path) -> None:
     assert names == {("plate", False), ("pin", True), ("moved", True)}
     assert tab.debug is not None and tab.debug.place == "dbg.py:10"
     assert pump(lambda: probe(tab)["viewer"]["leaves"] == 3, timeout=TIMEOUT), probe(tab)
+    # the Variables rows arrive after the stop (the debuggee sends them): wait for them
+    assert pump(
+        lambda: {"height", "pin", "moved"} <= {r["name"] for r in tab.state.variables},
+        timeout=TIMEOUT,
+    ), list(tab.state.variables)
     rows = {r["name"]: r for r in tab.state.variables}
-    assert {"height", "pin", "moved"} <= set(rows)
     assert rows["pin"]["cad"] is True and rows["height"]["cad"] is False
     # a pick at the stop is answered by the debugged program
     tab.page.post(
