@@ -406,8 +406,16 @@ def test_a_screenshot_comes_as_a_blob(frame: Any, tmp_path: Path) -> None:
     cad = plugin()
     cad.screenshots[77] = (tab, target)  # what the save dialog's answer does
     tab.page.post({"kind": "screenshot", "id": 77, "name": "screenshot-77.png"})
-    assert pump(target.is_file, timeout=TIMEOUT), list(tab.state.log)[-3:]
-    assert target.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    def written() -> bool:
+        """The whole PNG is there: the file can exist (empty or partial) before the write ends."""
+        try:
+            data = target.read_bytes()
+        except OSError:
+            return False
+        return data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB`\x82")
+
+    assert pump(written, timeout=TIMEOUT), list(tab.state.log)[-3:]
 
 
 def test_the_parameters_pane_runs_with_other_values(frame: Any, tmp_path: Path) -> None:
