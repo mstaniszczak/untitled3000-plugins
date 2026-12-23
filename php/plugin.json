@@ -2,7 +2,7 @@
   "name": "php",
   "display_name": "PHP, Twig and dotenv",
   "version": "0.1.0",
-  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig), and debugging with Xdebug (run a script, or listen for web requests, bin/console, PHPUnit and containers).",
+  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig), debugging with Xdebug (run a script, or listen for web requests, bin/console, PHPUnit and containers), PHP CS Fixer as the formatter, and PHPStan's findings as problems.",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
@@ -274,6 +274,7 @@
         "type": "php",
         "label": "PHP (Xdebug)",
         "adapter_id": "php",
+        "can_pause": false,
         "command": [
           "${python}",
           "-I",
@@ -311,7 +312,7 @@
       },
       "builtin_definitions": {
         "default": true,
-        "description": "go to definition (F12, Ctrl+click) without a language server, for PHP and Twig files: classes (through Composer), members, functions, variables, CSS classes and JavaScript functions of the markup; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+        "description": "go to definition (F12, or Ctrl+click when the editor setting `editor.ctrl_click` is `definition`, editor 0.10.2+) without a language server, for PHP and Twig files: classes (through Composer), members, functions, variables, CSS classes and JavaScript functions of the markup; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
       },
       "intelephense.php_version": {
         "default": "",
@@ -339,7 +340,80 @@
         "default": "",
         "scope": "machine",
         "description": "with twiggy.framework \"twig\": the PHP file that builds the Twig environment, relative to the project"
+      },
+      "phpstan.on_save": {
+        "default": true,
+        "description": "analyse a PHP file with the project's PHPStan after each save (a trusted folder with PHPStan in vendor/bin or on PATH; the findings are problems of the file, one run at a time per project)."
+      },
+      "phpstan.timeout_s": {
+        "default": 60,
+        "description": "seconds one PHPStan run may take; after that it and the processes it started are ended"
+      },
+      "phpstan.severity": {
+        "default": "warning",
+        "enum": [
+          "error",
+          "warning",
+          "info",
+          "hint"
+        ],
+        "description": "how PHPStan's findings are shown: \"error\", \"warning\", \"info\" or \"hint\""
+      },
+      "phpstan.extra_args": {
+        "default": [],
+        "scope": "machine",
+        "description": "extra command-line arguments for phpstan analyse, e.g. [\"--memory-limit=1G\"] or [\"-c\", \"tools/phpstan.neon\", \"--level=6\"] (a list, or one string split like a shell)"
+      },
+      "phpstan.tool_path": {
+        "default": "",
+        "scope": "machine",
+        "description": "the phpstan to run instead of the lookup (the project's vendor/bin in a trusted folder, then PATH): a path (relative to the project), a command, or a list like [\"php\", \"phpstan.phar\"]"
       }
-    }
+    },
+    "commands": [
+      {
+        "id": "php.phpstan_analyse_file",
+        "title": "PHPStan: Analyse File",
+        "when": "syntax == 'php'",
+        "description": "Run the project's PHPStan for the active PHP file (the file on disk: save first) and show what it finds as problems (squiggles, the Problems pane). Only in a trusted folder."
+      },
+      {
+        "id": "php.phpstan_analyse_project",
+        "title": "PHPStan: Analyse Project",
+        "description": "Run the project's PHPStan for the paths of its configuration (phpstan.neon) and show what it finds in every file as problems. Only in a trusted folder."
+      },
+      {
+        "id": "php.phpstan_clear",
+        "title": "PHPStan: Clear Findings",
+        "description": "Remove PHPStan's problems from every file and stop a running analysis."
+      }
+    ],
+    "formatters": [
+      {
+        "name": "php-cs-fixer",
+        "title": "PHP CS Fixer",
+        "languages": [
+          "php"
+        ],
+        "mode": "temp_file",
+        "command": {
+          "default": [
+            "php-cs-fixer",
+            "fix",
+            "--quiet",
+            "--no-interaction",
+            "--no-ansi",
+            "--using-cache=no",
+            "${file}"
+          ],
+          "project_dirs": [
+            "vendor/bin",
+            "tools/php-cs-fixer/vendor/bin"
+          ]
+        },
+        "on_save": false,
+        "install_hint": "php-cs-fixer not found - composer require --dev friendsofphp/php-cs-fixer (the project's copy in vendor/bin is used in trusted folders), or composer global require friendsofphp/php-cs-fixer"
+      }
+    ]
   }
 }

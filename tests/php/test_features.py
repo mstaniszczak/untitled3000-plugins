@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from php import features, main
+from php import features
 from php.outline import outline
 
 
@@ -60,7 +60,7 @@ class Ctx19(Ctx18):
 def test_nothing_is_registered_on_api_1_8(monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = Ctx18()
     monkeypatch.setattr(features, "_api", SimpleNamespace())  # 1.8: no OutlineItem either
-    main.activate(ctx)  # type: ignore[arg-type]
+    features.register(ctx)  # type: ignore[arg-type]
     assert ctx.calls == []
 
 
@@ -69,7 +69,7 @@ def test_a_context_without_the_1_9_names_registers_nothing_even_with_the_method(
 ) -> None:
     ctx = Ctx19()
     monkeypatch.setattr(features, "_api", SimpleNamespace())
-    main.activate(ctx)  # type: ignore[arg-type]
+    features.register(ctx)  # type: ignore[arg-type]
     assert ctx.calls == []
 
 
@@ -78,7 +78,7 @@ def test_the_outline_provider_is_registered_for_php_before_the_servers(
 ) -> None:
     monkeypatch.setattr(features, "_api", SimpleNamespace(OutlineItem=FakeItem))
     ctx = Ctx19()
-    main.activate(ctx)  # type: ignore[arg-type]
+    features.register(ctx)  # type: ignore[arg-type]
     name, (fn,), kwargs = ctx.calls[0]
     assert name == "outline"
     assert kwargs == {"syntaxes": ["php"], "prefer": True}

@@ -1,10 +1,12 @@
 # PHP, Twig and dotenv (`php`)
 
 PHP, Twig and `.env` files for [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-as a language pack: colours, language servers, debugging with Xdebug and, on editor 0.10.1, the outline and go to definition without a server.
+as a language pack: colours, language servers, debugging with Xdebug, PHP CS Fixer as the formatter, PHPStan's findings as problems and, on editor 0.10.1, the outline and go to definition (F12, or Ctrl+click when the editor setting `editor.ctrl_click` is `definition`, editor 0.10.2+) without a server.
 
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
-[bstaniszczak](https://github.com/bstaniszczak).
+[bstaniszczak](https://github.com/bstaniszczak); PHP CS Fixer and PHPStan are based on
+[untitled3000-plugins#19](https://github.com/mstaniszczak/untitled3000-plugins/pull/19) by
+bstaniszczak.
 
 ## What you get
 
@@ -19,6 +21,8 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
 - **Debugging with Xdebug** (F5; breakpoints, stepping, variables, evaluate, logpoints, exception
   breakpoints): run the current script, or listen for web requests, `bin/console`, PHPUnit and
   containers. See *Debugging* below.
+- **PHP CS Fixer** as the formatter (*Format: Format File*, optionally on save) and
+  **PHPStan** as problems (after a save, or by command). See *PHP CS Fixer* and *PHPStan* below.
 - **Language servers** (problems, completion, hover, go to definition, references …, see
   [Code intelligence](https://github.com/mstaniszczak/untitled3000/blob/main/docs/user/language-servers.md)):
 
@@ -210,7 +214,7 @@ The Debug Console says which address and port the editor listens on. Check, in t
   *Deprecations*, *Everything*. Conditions are PHP expressions (`$i == 2`), hit counts `5`, `>= 5`,
   `== 5` or `% 5`, logpoints put expressions in braces: `total is {$total}`.
 - Xdebug listens to the editor only while the script is stopped: a breakpoint added while it runs
-  takes effect at its next stop (or in the next request), and **Pause** is not possible.
+  takes effect at its next stop (or in the next request), and **Pause** is not possible: on editor 0.10.2 and newer Pause is greyed out for PHP sessions (the pack says `can_pause: false`; F6 says why), on older editors the button stays clickable and does nothing.
 - The Debug Console evaluates PHP in the innermost frame; Variables and Watch read the frame
   selected in the Call Stack.
 - Only the script is stopped, not the others: two requests at once are two threads.
@@ -229,6 +233,63 @@ The Debug Console says which address and port the editor listens on. Check, in t
 - Not there yet: hover over `$name` depends on the editor (0.10.0 offers the word without `$`),
   breakpoints in files PHP loaded from a path the editor sees differently need `pathMappings`.
 
+## PHP CS Fixer
+
+*Format: Format File* (in the Command Palette) formats the active PHP file with
+[PHP CS Fixer](https://cs.symfony.com), the rules coming from the project's own
+`.php-cs-fixer.php` / `.php-cs-fixer.dist.php` (the tool reads them itself, in the project folder).
+Install it in the project: `composer require --dev friendsofphp/php-cs-fixer` (the pack also finds
+`tools/php-cs-fixer/vendor/bin`, where the Symfony docs install it) or globally: `composer global
+require friendsofphp/php-cs-fixer` (it must be on `PATH`).
+
+- The editor formats the tab's text (also unsaved edits) as **one undo step**, replacing only
+  the changed lines. The tool cannot print the fixed code (`php-cs-fixer fix -` only reports
+  what it would change), so the editor gives it a temporary copy of the file, with the same name,
+  and reads the copy back.
+- The project's `vendor/bin` copy is used **only in a trusted folder**, and the formatter does
+  not run at all for files of an untrusted folder: the configuration is PHP code
+  (*Project: Trust This Folder*).
+- **Not on save by default.** PHP CS Fixer rewrites more than layout (rules like
+  `declare_strict_types`, import ordering or risky rules change the code), and PHP starts slowly.
+  To format on save: `"format": {"formatters": {"php-cs-fixer": {"on_save": true}}}` in
+  `settings.jsonc` (the editor's `format.on_save` must stay on). A file with a syntax error is
+  left unchanged (the tool lints first and skips it, silently); a wrong configuration shows the
+  first line of the tool's message in the status bar.
+  **Before you turn on format on save:** only a configuration in the editor's project folder is
+  used (the folder the tool runs in, not the file's own folder), and the `Finder` of that
+  configuration (its `exclude` / `notPath` rules) does **not** apply, because the tool is given
+  the file itself: a file your project leaves out of formatting is formatted anyway. `format.formatters.php-cs-fixer.command` replaces the command (for example
+  `["php", "tools/php-cs-fixer.phar", "fix", "--quiet", "--no-interaction", "--using-cache=no",
+  "${file}"]`).
+
+## PHPStan
+
+[PHPStan](https://phpstan.org)'s findings are shown as **problems** of the file (squiggles, the
+Problems pane, F8): after each save of a PHP file in a trusted project, and by command
+(*PHPStan: Analyse File*, *PHPStan: Analyse Project*; *PHPStan: Clear Findings* removes them and
+stops a running analysis). Install it in the project: `composer require --dev phpstan/phpstan`;
+its `phpstan.neon` / `phpstan.neon.dist` decides the level and the paths. The pack runs
+`vendor/bin/phpstan analyse --error-format=json --no-progress --no-interaction <file>` in the
+project folder (else `phpstan` on `PATH`).
+
+- PHPStan reads the files **on disk**: unsaved edits are not analysed.
+- **Trusted folders only**, never anywhere else (not from `PATH` either): trusting is checked
+  before every run, and taking the trust away stops what runs and removes the problems. PHPStan loads the project's code (autoloader, bootstrap files,
+  extensions). In an untrusted folder the status bar says so once, not on every save. A project
+  without PHPStan gets one quiet hint per session.
+- Bounded: one run at a time per project (files saved meanwhile are analysed together in the
+  next run; *Analyse Project* replaces a running analysis), at most `php.phpstan.timeout_s`
+  seconds (default 60; the process and what it started are ended), at most 16 MB of output and 5000
+  findings. It never blocks the editor.
+- Only files inside the project folder are shown: PHPStan running in a container reports
+  paths of the container, which are not supported (the status text counts such findings). A
+  file the configuration excludes (`excludePaths`) simply has no problems. Projects inside WSL
+  (`\\wsl$`) are not supported.
+- A file that is clean loses its problems; the findings of other files stay until their own run.
+- On Windows the project's `vendor/bin/phpstan.bat` runs through `cmd.exe`: a file whose name
+  has a character that `cmd.exe` reads as a command (`&`, `%`, `^` ...) is not analysed.
+  `php.phpstan.tool_path` can name another program (`["php", "tools/phpstan.phar"]`).
+
 ## Settings
 
 All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per project in
@@ -240,12 +301,18 @@ All are set under the plugin's name (`php.…`) in `settings.jsonc`, or per proj
 | `php.intelephense.php_version` | `""` | PHP version intelephense checks against (`"8.3.0"`); empty = its own choice |
 | `php.intelephense.max_file_size` | `5000000` | PHP files larger than this (bytes) are not indexed; at most `100000000` |
 | `php.debug.php_executable` | `""` | the PHP the debugger runs scripts with; empty = `php` on `PATH`. The launch key `runtimeExecutable` wins. Machine setting |
+| `php.phpstan.on_save` | `true` | analyse a PHP file with PHPStan after each save (trusted folders) |
+| `php.phpstan.timeout_s` | `60` | seconds one PHPStan run may take (1 to 3600) |
+| `php.phpstan.severity` | `"warning"` | how findings are shown: `error`, `warning`, `info` or `hint` |
+| `php.phpstan.extra_args` | `[]` | extra arguments for `phpstan analyse` (`["--memory-limit=1G"]`, `["-c", "tools/phpstan.neon"]`); prefer a list (a string is split like a shell, on Windows without backslash escapes). Machine setting |
+| `php.phpstan.tool_path` | `""` | the phpstan to run instead of the lookup: a path, a command or a list like `["php", "phpstan.phar"]`. Machine setting |
 | `php.twiggy.framework` | `"symfony"` | `symfony`, `craft`, `twig` or `ignore` (`ignore` in an untrusted folder or when it cannot work, see above) |
 | `php.twiggy.php_executable` | `""` | the PHP twiggy runs the project's `bin/console` with (not phpactor's); empty = `php` on `PATH`. A relative path is relative to the project. Machine setting |
 | `php.twiggy.symfony_console_path` | `""` | the console, relative to the project; empty = twiggy's default. Machine setting |
 | `php.twiggy.vanilla_twig_environment_path` | `""` | with framework `twig`: the PHP file building the Twig environment. Machine setting |
 
-Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`).
+Paths with drive letters and backslashes are fine (`C:\tools\php\php.exe`). The formatter's own
+settings are the editor's (`format.formatters.php-cs-fixer`, see above).
 
 ## Symfony and Twig notes
 
@@ -283,10 +350,15 @@ lookup and the start of `.cmd` shims, the debugger against a fake Xdebug and, wh
 Xdebug is installed, against the real one: set `PHP_XDEBUG_PHP` (the `php` executable),
 `PHP_XDEBUG_INI_DIR` (a folder with a `php.ini` that loads Xdebug, used as `PHPRC`) and
 `PHP_XDEBUG_DEMO` (a Symfony project, for the `bin/console` and web request cases); without them
-those tests skip. `editor_tests/test_php_debug_in_editor.py` uses the first two. `editor_tests/test_php_in_editor.py` colours real
+those tests skip. PHP CS Fixer and PHPStan run against fake tools in `tests/php/` and
+`editor_tests/test_php_tools_in_editor.py`, and against the real ones when `PHP_TOOLS_PHP` (the
+`php` executable), `PHP_TOOLS_PHPSTAN` (a `phpstan.phar`) and `PHP_TOOLS_CS_FIXER` (a
+`php-cs-fixer.phar`) are set (`tests/php/test_real_tools.py`).
+`editor_tests/test_php_debug_in_editor.py` uses the first two. `editor_tests/test_php_in_editor.py` colours real
 snippets in the real editor; `tests/php/test_real_servers.py` starts the real servers when
 they are installed.
 
 ## License
 
-[MIT](../LICENSE). Based on untitled3000#10 by bstaniszczak.
+[MIT](../LICENSE). Based on untitled3000#10 by bstaniszczak; PHP CS Fixer and PHPStan based on
+untitled3000-plugins#19 by bstaniszczak.
