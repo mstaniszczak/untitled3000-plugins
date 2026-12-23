@@ -97,13 +97,14 @@ starter `launch.json`). Checked with Jest 30 and Vitest 5 on Windows: a breakpoi
 one in the code it tests both stop.
 
 - **Jest: Current File** runs the open test file with `--runInBand` (no worker processes, which
-  this debugger cannot follow) and `--runTestsByPath` (the path is not read as a pattern, so a
-  Windows path with backslashes is fine):
+  this debugger cannot follow) `--runTestsByPath` (the path is not read as a pattern, so a
+  Windows path with backslashes is fine) and `--testTimeout=3600000` (an async test held at a
+  breakpoint is not failed by Jest's 5 s timeout; `--testTimeout=0` does not switch it off in Jest 30):
 
   ```jsonc
   { "name": "Jest: Current File", "type": "node", "request": "launch",
     "program": "${workspaceFolder}/node_modules/jest/bin/jest.js",
-    "args": ["--runInBand", "--runTestsByPath", "${file}"], "cwd": "${workspaceFolder}" }
+    "args": ["--runInBand", "--testTimeout=3600000", "--runTestsByPath", "${file}"], "cwd": "${workspaceFolder}" }
   ```
 
   Jest must be in the project's `node_modules`; in a monorepo point `program` at its real place.

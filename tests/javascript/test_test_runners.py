@@ -65,7 +65,7 @@ def test_the_jest_launch_configuration() -> None:
     assert jest.get("request", "launch") == "launch"
     assert jest["program"] == "${workspaceFolder}/node_modules/jest/bin/jest.js"
     # one process (the debugger follows no workers); the path is a path, not a regex pattern
-    assert jest["args"] == ["--runInBand", "--runTestsByPath", "${file}"]
+    assert jest["args"] == ["--runInBand", "--testTimeout=3600000", "--runTestsByPath", "${file}"]
     assert jest["cwd"] == "${workspaceFolder}"
 
 
@@ -155,6 +155,33 @@ def test_real_jest_stops_in_the_test_and_in_the_code(dap: DapClient, project: Pa
     assert _stops(dap, 2) == [("math.test.js", 3), ("math.js", 2)]
     dap.event("terminated", timeout=60)
     assert "1 passed" in dap.output()
+
+
+@real
+def test_real_jest_async_test_held_at_a_breakpoint_still_passes(
+    dap: DapClient, project: Path
+) -> None:
+    """Held longer than Jest's default 5 s test timeout, an async test passes after continue."""
+    config = _by_name(_manifest_templates())["Jest: Current File"]
+    slow = project / "src" / "slow.test.js"
+    slow.write_text(
+        'test("slow", async () => {\n  await new Promise((r) => setTimeout(r, 10));\n'
+        "  const x = 1;\n  await new Promise((r) => setTimeout(r, 10));\n"
+        "  expect(x).toBe(1);\n});\n",
+        encoding="utf-8",
+    )
+    args = [a.replace("${file}", str(slow)) for a in config["args"]]
+    dap.request("initialize", adapterID="node")
+    dap.request("launch", program=str(project / "node_modules/jest/bin/jest.js"), args=args,
+                cwd=str(project), runtimeExecutable=NODE)  # fmt: skip
+    dap.event("initialized")
+    _breakpoints(dap, {slow: 4})
+    dap.request("configurationDone")
+    dap.event("stopped", timeout=60)
+    time.sleep(6)
+    dap.request("continue", threadId=1)
+    dap.event("terminated", timeout=60)
+    assert "1 passed" in dap.output(), dap.output()
 
 
 def _free_port() -> int:
