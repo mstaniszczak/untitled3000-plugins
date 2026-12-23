@@ -32,8 +32,8 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
-# plugin API 1.9 (outline providers, ctx.project_files, fallback definitions): editor 0.10.1
-untitled3000 = { git = "https://github.com/mstaniszczak/untitled3000", tag = "v0.10.1" }
+# plugin API 1.10 (debuggers that cannot pause, pane widths): editor 0.10.2
+untitled3000 = { git = "https://github.com/mstaniszczak/untitled3000", tag = "v0.10.2" }
 
 [dependency-groups]
 dev = [
