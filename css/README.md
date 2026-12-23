@@ -30,16 +30,27 @@ has the outline and go to definition too.
   until the server is found the status bar says so and the **Language Servers** tab shows the
   command. In a trusted folder a copy in the project's `node_modules/.bin` is used first. The
   server reads no project code, so it starts in any folder, trusted or not.
+- **Prettier** as a formatter of CSS, SCSS and Less files (*Format: Format File*): `prettier --stdin-filepath <file>`,
+  so Prettier picks the parser from the file name and reads the project's configuration
+  (`.prettierrc`, `prettier.config.js`, `package.json`, `.editorconfig`, `.prettierignore`). The
+  project's `node_modules/.bin/prettier` is used first, else `prettier` on `PATH`. It runs only in
+  a **trusted** folder (Prettier configuration and plugins are code). It is **not run on save**
+  unless you ask: `"format": {"formatters": {"prettier-css": {"on_save": true}}}` (a project without a
+  Prettier configuration would be reformatted with Prettier's defaults on every save). Its name is
+  `prettier-css` (the other pack's is `prettier-javascript`: a file has exactly one Prettier entry, whichever
+  pack is installed). Nothing is installed for you. Based on
+  [untitled3000-plugins#19](https://github.com/mstaniszczak/untitled3000-plugins/pull/19) by
+  [bstaniszczak](https://github.com/bstaniszczak).
 - **Without a server** (editor 0.10.1, plugin API 1.9):
   - the **Outline** pane, Goto Anything `@` and the "you are here" marker list the rules
     (nested ones below their parent), `@media` / `@supports` / `@container` / `@layer` groups,
     `@keyframes`, `@font-face`, SCSS `@mixin` and `@function` (with their parameters),
     `%placeholder` rules, Less mixins (`.name(@a) { }`) and the variables (`$name`, `@name`,
     `--name`) of the rule that declares them. When the server answers, its own symbols are used.
-  - **Go to definition** (F12, Ctrl+click) from inside a stylesheet, asked only when the server
+  - **Go to definition** (F12) from inside a stylesheet, asked only when the server
     and the other providers found nothing:
 
-| Ctrl+click on | Opens |
+| Name under the caret | Opens |
 |---|---|
 | `$primary`, `vars.$primary` | `$primary:` — in the file, then in the files it `@use`s / `@forward`s / `@import`s, then in the project; `vars.` looks only in the module `vars` stands for |
 | `@include button`, `mixins.button` | `@mixin button` (`-` and `_` in names are the same, as in Sass) |
@@ -63,7 +74,7 @@ Settings are `css.<key>` in `settings.jsonc` (or a project's `.untitled/project.
 | Key | Default | |
 |---|---|---|
 | `css.validate` | `true` | the server's problems for CSS, SCSS and Less |
-| `css.provide_formatter` | `true` | the server formats (Shift+Alt+F); `false` to use a formatter plugin such as Prettier |
+| `css.provide_formatter` | `true` | the server formats (Shift+Alt+F); `false` to use Prettier (*Format: Format File*) alone |
 | `css.lint.unknown_properties` | `"warning"` | `"ignore"`, `"warning"` or `"error"` |
 | `css.lint.unknown_at_rules` | `"warning"` | likewise |
 | `css.lint.empty_rules` | `"warning"` | likewise |

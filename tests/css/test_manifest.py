@@ -40,7 +40,8 @@ def test_editor_accepts_the_plugin_folder() -> None:
     assert {x.id for x in m.pack.languages} == {"scss", "less"}
     assert {x.language for x in m.pack.lexers} == {"scss", "less"}
     assert [s.name for s in m.pack.servers] == ["css"]
-    assert m.pack.debuggers == () and m.pack.formatters == ()
+    assert m.pack.debuggers == ()
+    assert [f.name for f in m.pack.formatters] == ["prettier-css"]
     assert all(s.description for s in m.settings)
 
 

@@ -114,6 +114,19 @@
         }
       }
     ],
+    "formatters": [
+      {
+        "name": "prettier-css",
+        "title": "Prettier",
+        "languages": ["css", "scss", "less"],
+        "command": {
+          "default": ["prettier", "--stdin-filepath", "${file}"],
+          "project_dirs": ["node_modules/.bin"]
+        },
+        "on_save": false,
+        "install_hint": "Prettier was not found - install it in the project (npm install --save-dev prettier) or for every project (npm install -g prettier); a project copy in node_modules is used in trusted folders"
+      }
+    ],
     "lsp_servers": [
       {
         "name": "css",
@@ -176,7 +189,7 @@
       },
       "builtin_definitions": {
         "default": true,
-        "description": "go to definition (F12, Ctrl+click) without a language server, for CSS, SCSS and Less files: variables, mixins, functions, placeholders, custom properties, Less mixins and the files @use / @forward / @import / url() name; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+        "description": "go to definition (F12) without a language server, for CSS, SCSS and Less files: variables, mixins, functions, placeholders, custom properties, Less mixins and the files @use / @forward / @import / url() name; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
       }
     }
   }
