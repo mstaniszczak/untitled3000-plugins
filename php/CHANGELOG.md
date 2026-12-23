@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - PHP CS Fixer as a formatter of the pack, based on untitled3000-plugins#19 by bstaniszczak:
@@ -73,4 +75,5 @@ All notable changes to this plugin are documented here. The format follows
     At most 60 places are listed, however often a name is declared.
     Setting `php.builtin_definitions` (default on).
 
+[0.2.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/php/v0.2.0
 [0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/php/v0.1.0

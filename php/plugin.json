@@ -1,7 +1,7 @@
 {
   "name": "php",
   "display_name": "PHP, Twig and dotenv",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig), debugging with Xdebug (run a script, or listen for web requests, bin/console, PHPUnit and containers), PHP CS Fixer as the formatter, and PHPStan's findings as problems.",
   "author": "bstaniszczak",
   "entry": "main:activate",
