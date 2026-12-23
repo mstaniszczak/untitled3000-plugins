@@ -1,7 +1,7 @@
 # PHP, Twig and dotenv (`php`)
 
 PHP, Twig and `.env` files for [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-as a language pack: colours, language servers, debugging with Xdebug, PHP CS Fixer as the formatter, PHPStan's findings as problems and, on editor 0.10.1, the outline and go to definition (F12) without a server.
+as a language pack: colours, language servers, debugging with Xdebug, PHP CS Fixer as the formatter, PHPStan's findings as problems and, on editor 0.10.1, the outline and go to definition (F12, or Ctrl+click when the editor setting `editor.ctrl_click` is `definition`, editor 0.10.2+) without a server.
 
 Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10) by
 [bstaniszczak](https://github.com/bstaniszczak); PHP CS Fixer and PHPStan are based on
@@ -214,7 +214,7 @@ The Debug Console says which address and port the editor listens on. Check, in t
   *Deprecations*, *Everything*. Conditions are PHP expressions (`$i == 2`), hit counts `5`, `>= 5`,
   `== 5` or `% 5`, logpoints put expressions in braces: `total is {$total}`.
 - Xdebug listens to the editor only while the script is stopped: a breakpoint added while it runs
-  takes effect at its next stop (or in the next request), and **Pause** is not possible.
+  takes effect at its next stop (or in the next request), and **Pause** is not possible: on editor 0.10.2 and newer Pause is greyed out for PHP sessions (the pack says `can_pause: false`; F6 says why), on older editors the button stays clickable and does nothing.
 - The Debug Console evaluates PHP in the innermost frame; Variables and Watch read the frame
   selected in the Call Stack.
 - Only the script is stopped, not the others: two requests at once are two threads.

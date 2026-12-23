@@ -31,7 +31,10 @@ def _registry() -> SyntaxRegistry:
 
 def test_editor_accepts_the_plugin_folder() -> None:
     m = validate_plugin_dir(FOLDER, editor_version=version("untitled3000"), expected_name="php")
-    assert m.warnings == () and m.min_editor_version == "0.10.0"
+    # `can_pause` (plugin API 1.10.0, editor 0.10.2) is an unknown key to older editors: a
+    # warning there, and the only one the pack may have
+    assert [w for w in m.warnings if "can_pause" not in w] == []
+    assert m.min_editor_version == "0.10.0"
     assert m.version == "0.1.0" and m.author == "bstaniszczak"
     assert [str(f) for f in scan_plugin(FOLDER)] == []
     assert {x.id for x in m.pack.languages} == {"php", "twig", "dotenv"}
@@ -168,10 +171,13 @@ def test_phpstan_commands_are_declared_and_exist() -> None:
     assert all(c["title"] and c["description"] for c in _data()["contributes"]["commands"])
 
 
-def test_the_texts_say_f12_for_definitions() -> None:
-    # Ctrl+click adds a caret in the editor: the pack must not promise it
-    assert "Ctrl+click" not in (FOLDER / "plugin.json").read_text(encoding="utf-8")
-    assert "Ctrl+click" not in (FOLDER / "README.md").read_text(encoding="utf-8")
+def test_the_texts_name_the_setting_for_ctrl_click_and_pause_is_off() -> None:
+    # Ctrl+click adds a caret unless `editor.ctrl_click` is `definition` (editor 0.10.2)
+    for name in ("plugin.json", "README.md"):
+        text = (FOLDER / name).read_text(encoding="utf-8")
+        assert "Ctrl+click" not in text or "editor.ctrl_click" in text, name
+    (debugger,) = _data()["contributes"]["debuggers"]
+    assert debugger["can_pause"] is False  # Xdebug cannot interrupt a running script
 
 
 def test_lexers_use_the_html_lexer_with_php_and_twig_keywords() -> None:

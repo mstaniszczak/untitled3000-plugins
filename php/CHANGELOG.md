@@ -22,6 +22,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
+- The debugger type declares `can_pause: false` (Xdebug cannot interrupt a running script): on editor 0.10.2+ *Pause* is greyed out for PHP sessions; older editors only warn about the unknown key.
+- Go to definition texts mention Ctrl+click with the editor setting `editor.ctrl_click` = `definition` (editor 0.10.2+).
 - The texts no longer promise "Ctrl+click" for go to definition: it is F12.
 
 ## [0.1.0] - 2026-12-23
