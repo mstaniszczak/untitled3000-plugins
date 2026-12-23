@@ -1,7 +1,7 @@
 # Symfony Map (`symfony_map`)
 
 A map of a **Symfony** project inside [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-for what is Symfony's own: go to definition (F12, Ctrl+click) for route names, bundle templates,
+for what is Symfony's own: go to definition (F12) for route names, bundle templates,
 the project's Twig functions and filters, translation keys and Stimulus controllers; hover and
 completion for route and template names; a pane with every route; the uses of a template; the
 project's console commands; a diagram of its Doctrine entities. Based on
