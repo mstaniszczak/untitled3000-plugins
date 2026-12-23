@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from untitled3000 import api
 
 from php import features, main
 from php.outline import outline
@@ -58,9 +57,9 @@ class Ctx19(Ctx18):
         self.calls.append(("dispose", (fn,), {}))
 
 
-def test_nothing_is_registered_on_api_1_8() -> None:
+def test_nothing_is_registered_on_api_1_8(monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = Ctx18()
-    assert not hasattr(api, "OutlineItem")
+    monkeypatch.setattr(features, "_api", SimpleNamespace())  # 1.8: no OutlineItem either
     main.activate(ctx)  # type: ignore[arg-type]
     assert ctx.calls == []
 

@@ -859,6 +859,12 @@ class FakeContext(api.PluginContext):
     def definition_provider(self, fn: Any, **kwargs: Any) -> api.Disposable:
         raise NotImplementedError
 
+    def outline_provider(self, fn: Any, **kwargs: Any) -> api.Disposable:  # API 1.9
+        raise NotImplementedError
+
+    def project_files(self, root: Any = None) -> Any:  # API 1.9
+        raise NotImplementedError
+
     def web_pane(self, pane_id: str, **kwargs: Any) -> api.WebSurface:
         raise NotImplementedError
 
