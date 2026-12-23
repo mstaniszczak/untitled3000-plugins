@@ -48,7 +48,8 @@
       {
         "id": "routes",
         "title": "Symfony Routes",
-        "placement": "right"
+        "placement": "right",
+        "width": 360
       }
     ],
     "settings": {

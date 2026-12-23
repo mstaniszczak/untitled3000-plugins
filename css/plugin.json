@@ -189,7 +189,7 @@
       },
       "builtin_definitions": {
         "default": true,
-        "description": "go to definition (F12) without a language server, for CSS, SCSS and Less files: variables, mixins, functions, placeholders, custom properties, Less mixins and the files @use / @forward / @import / url() name; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+        "description": "go to definition (F12, or Ctrl+click when the editor setting editor.ctrl_click is definition: editor 0.10.2+) without a language server, for CSS, SCSS and Less files: variables, mixins, functions, placeholders, custom properties, Less mixins and the files @use / @forward / @import / url() name; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
       }
     }
   }

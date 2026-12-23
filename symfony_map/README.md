@@ -1,7 +1,7 @@
 # Symfony Map (`symfony_map`)
 
 A map of a **Symfony** project inside [Untitled 3000](https://github.com/mstaniszczak/untitled3000),
-for what is Symfony's own: go to definition (F12) for route names, bundle templates,
+for what is Symfony's own: go to definition (F12 or Ctrl+click when the editor setting `editor.ctrl_click` is `definition` (editor 0.10.2+)) for route names, bundle templates,
 the project's Twig functions and filters, translation keys and Stimulus controllers; hover and
 completion for route and template names; a pane with every route; the uses of a template; the
 project's console commands; a diagram of its Doctrine entities. Based on
@@ -50,6 +50,9 @@ No PHP process is started in an untrusted folder, whatever the setting `live` sa
 
 * The plugin needs **editor 0.10.1** (plugin API 1.9: `ctx.project_files()` and fallback
   definition providers). On 0.10.0 it is refused with that message.
+* The Routes pane opens about 360 wide in its own column on **editor 0.10.2 or newer**
+  (`"width"` in the manifest; older editors ignore it and show a warning in the Plugins log). A
+  pane layout saved earlier wins: *View: Reset Pane Layout* applies the width.
 * PHP and Twig files are *recognised* by the **`php` pack** (editor 0.10.0). Without it there
   is no PHP or Twig syntax: those files do not wake the plugin and their hover, completion
   and go to definition are not offered. What still works: every command (running one wakes
@@ -120,7 +123,7 @@ In `path('blog_show')`, `url(...)`, `$this->generateUrl(...)`, `$this->redirectT
 `.twig` is a **template name** (`render('blog/show.html.twig')`, `{% extends %}`,
 `{% include %}`, `{{ include() }}`, `#[Template]`).
 
-* **Go to definition** (F12): a route name opens its controller action, a template name the
+* **Go to definition** (F12 or Ctrl+click when the editor setting `editor.ctrl_click` is `definition` (editor 0.10.2+)): a route name opens its controller action, a template name the
   template file.
 * **Hover**: the route's methods, path and controller, or the template's file - and
   *not found* when there is none (a typo; no similar name is guessed).

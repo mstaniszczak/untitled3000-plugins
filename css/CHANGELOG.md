@@ -15,8 +15,9 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
-- The description of the go to definition setting and the README name F12 only: in the editor
-  Ctrl+click adds a caret.
+- The description of the go to definition setting and the README name F12, or Ctrl+click when the
+  editor setting `editor.ctrl_click` is `definition` (editor 0.10.2+); by default Ctrl+click adds a
+  caret.
 
 ## [0.1.0] - 2026-12-23
 

@@ -28,7 +28,12 @@ def test_editor_accepts_the_plugin_folder() -> None:
     # the manifest names what only the editor's next release has (PHP / Twig syntaxes)
     editor = max(EDITOR_VERSION.split(".dev")[0], manifest_json()["min_editor_version"])
     m = validate_plugin_dir(FOLDER, editor_version=editor, expected_name="symfony_map")
-    assert m.warnings == ()
+    # "width" of the Routes pane is API 1.10.0 (editor 0.10.2): an older editor only warns
+    # that it ignores the key - no other warning is allowed
+    ignored = 'tree_views[0]: unknown key "width" ignored'
+    allowed = (ignored,) if EDITOR_VERSION.split(".dev")[0] < "0.10.2" else ()
+    assert set(m.warnings) <= set(allowed)
+    assert m.tree_views[0].id == "routes"
     assert m.activates_on("on_syntax", "php") and m.activates_on("on_syntax", "twig")
     assert [(t.id, t.placement) for t in m.tree_views] == [("routes", "right")]
     assert "requires" not in manifest_json() and "backends" not in manifest_json()

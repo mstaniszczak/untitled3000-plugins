@@ -47,7 +47,7 @@ has the outline and go to definition too.
     `@keyframes`, `@font-face`, SCSS `@mixin` and `@function` (with their parameters),
     `%placeholder` rules, Less mixins (`.name(@a) { }`) and the variables (`$name`, `@name`,
     `--name`) of the rule that declares them. When the server answers, its own symbols are used.
-  - **Go to definition** (F12) from inside a stylesheet, asked only when the server
+  - **Go to definition** (F12 or Ctrl+click when the editor setting `editor.ctrl_click` is `definition` (editor 0.10.2+)) from inside a stylesheet, asked only when the server
     and the other providers found nothing:
 
 | Name under the caret | Opens |

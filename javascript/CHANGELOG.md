@@ -19,7 +19,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
-- The description of the go to definition setting names F12 only: in the editor Ctrl+click adds a
+- The description of the go to definition setting names F12 (or Ctrl+click with editor 0.10.2+ and
+  `editor.ctrl_click` set to `definition`): by default in the editor Ctrl+click adds a
   caret.
 
 ## [0.1.0] - 2026-12-23

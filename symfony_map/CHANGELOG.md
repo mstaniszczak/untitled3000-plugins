@@ -8,7 +8,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ### Changed
 
-- The README names F12 only for go to definition: in the editor Ctrl+click adds a caret.
+- The README names F12 for go to definition, or Ctrl+click when the editor setting
+  `editor.ctrl_click` is `definition` (editor 0.10.2+); by default Ctrl+click adds a caret.
+- The Routes pane asks for a first width of 360 (`"width"` in `contributes.tree_views`, plugin API
+  1.10.0): on editor 0.10.2+ it opens in its own column about 360 wide; a layout saved earlier wins
+  (*View: Reset Pane Layout* applies the width). Older editors ignore the key.
 
 ## [0.1.0] - 2026-12-23
 

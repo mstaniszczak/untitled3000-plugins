@@ -47,7 +47,7 @@
       },
       "builtin_definitions": {
         "default": true,
-        "description": "go to definition (F12) in JavaScript and TypeScript files without a language server: the module an import / require names, and what an imported or declared name is; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+        "description": "go to definition (F12, or Ctrl+click when the editor setting editor.ctrl_click is definition: editor 0.10.2+) in JavaScript and TypeScript files without a language server: the module an import / require names, and what an imported or declared name is; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
       }
     }
   }
