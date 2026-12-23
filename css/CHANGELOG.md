@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - The CSS language pack for editor 0.10.0 (plugin API 1.8.0), based on untitled3000#10 by
@@ -42,3 +44,5 @@ All notable changes to this plugin are documented here. The format follows
 - The server's `validProperties` default is a list; a value that is not an object where the
   server expects one in `lsp.servers.css.settings` is ignored with a note.
 - The pack activates on CSS files too (CSS is the editor's language).
+
+[0.1.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/css/v0.1.0
