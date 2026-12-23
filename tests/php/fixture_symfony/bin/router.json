@@ -1,0 +1,44 @@
+{
+ "blog_index": {
+  "path": "/_error/{code}.{_format}",
+  "pathRegex": "{^/_error/(?P<code>\\d+)(?:\\.(?P<_format>[^/]++))?$}sDu",
+  "host": "ANY",
+  "hostRegex": "",
+  "scheme": "ANY",
+  "method": "ANY",
+  "class": "Symfony\\Component\\Routing\\Route",
+  "defaults": {
+   "_controller": "error_controller::preview",
+   "_format": "html"
+  },
+  "requirements": {
+   "code": "\\d+",
+   "_locale": "ar|bg|bn|bs|ca|cs|de|en|es|eu|fr|hr|id|it|ja|lt|ne|nl|pl|pt_BR|ro|ru|sl|sq|sr_Cyrl|sr_Latn|tr|uk|vi|zh_CN"
+  },
+  "options": {
+   "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+   "utf8": true
+  }
+ },
+ "blog_show": {
+  "path": "/_error/{code}.{_format}",
+  "pathRegex": "{^/_error/(?P<code>\\d+)(?:\\.(?P<_format>[^/]++))?$}sDu",
+  "host": "ANY",
+  "hostRegex": "",
+  "scheme": "ANY",
+  "method": "ANY",
+  "class": "Symfony\\Component\\Routing\\Route",
+  "defaults": {
+   "_controller": "error_controller::preview",
+   "_format": "html"
+  },
+  "requirements": {
+   "code": "\\d+",
+   "_locale": "ar|bg|bn|bs|ca|cs|de|en|es|eu|fr|hr|id|it|ja|lt|ne|nl|pl|pt_BR|ro|ru|sl|sq|sr_Cyrl|sr_Latn|tr|uk|vi|zh_CN"
+  },
+  "options": {
+   "compiler_class": "Symfony\\Component\\Routing\\RouteCompiler",
+   "utf8": true
+  }
+ }
+}

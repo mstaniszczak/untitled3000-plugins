@@ -1,0 +1,345 @@
+{
+  "name": "php",
+  "display_name": "PHP, Twig and dotenv",
+  "version": "0.1.0",
+  "description": "PHP, Twig and .env files as a language pack: colours, and the language servers intelephense (PHP), phpactor (PHP, off by default, not on native Windows) and twiggy (Twig), and debugging with Xdebug (run a script, or listen for web requests, bin/console, PHPUnit and containers).",
+  "author": "bstaniszczak",
+  "entry": "main:activate",
+  "min_editor_version": "0.10.0",
+  "contributes": {
+    "languages": [
+      {
+        "id": "php",
+        "name": "PHP",
+        "extensions": [
+          "php",
+          "phtml",
+          "php8",
+          "phpt"
+        ],
+        "shebangs": [
+          "php"
+        ],
+        "first_line_prefixes": [
+          "<?php"
+        ],
+        "line_comment": "//",
+        "block_comment": [
+          "/*",
+          "*/"
+        ],
+        "word_chars": "$",
+        "diff_ignores_indentation": true
+      },
+      {
+        "id": "twig",
+        "name": "Twig",
+        "extensions": [
+          "twig"
+        ],
+        "block_comment": [
+          "{#",
+          "#}"
+        ],
+        "diff_ignores_indentation": true
+      },
+      {
+        "id": "dotenv",
+        "name": "Dotenv",
+        "extensions": [
+          "env"
+        ],
+        "filenames": [
+          ".env"
+        ],
+        "patterns": [
+          ".env.*"
+        ],
+        "line_comment": "#"
+      }
+    ],
+    "lexers": [
+      {
+        "language": "php",
+        "lexer": "STC_LEX_HTML",
+        "keywords": [
+          "",
+          "async await break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new return static super switch this throw try typeof var void while with yield of get set",
+          "",
+          "",
+          "abstract and array as break callable case catch class clone const continue declare default die do echo else elseif empty enddeclare endfor endforeach endif endswitch endwhile enum eval exit extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset list match namespace new or print private protected public readonly require require_once return static switch throw trait try unset use var while xor yield from self parent true false null int float bool string void mixed never iterable object __class__ __dir__ __file__ __function__ __line__ __method__ __namespace__ __trait__",
+          "DOCTYPE doctype"
+        ],
+        "styles": {
+          "STC_H_DEFAULT": "default",
+          "STC_H_TAG": "tag",
+          "STC_H_TAGUNKNOWN": "tag",
+          "STC_H_ATTRIBUTE": "attribute",
+          "STC_H_ATTRIBUTEUNKNOWN": "attribute",
+          "STC_H_NUMBER": "number",
+          "STC_H_DOUBLESTRING": "string",
+          "STC_H_SINGLESTRING": "string",
+          "STC_H_COMMENT": "comment",
+          "STC_H_ENTITY": "keyword2",
+          "STC_H_TAGEND": "tag",
+          "STC_H_XMLSTART": "tag",
+          "STC_H_XMLEND": "tag",
+          "STC_H_CDATA": "string",
+          "STC_H_SGML_DEFAULT": "tag",
+          "STC_H_SGML_COMMAND": "tag",
+          "STC_H_QUESTION": "preprocessor",
+          "STC_H_ASP": "preprocessor",
+          "STC_H_ASPAT": "preprocessor",
+          "STC_H_VALUE": "string",
+          "STC_HJ_START": "default",
+          "STC_HJ_DEFAULT": "default",
+          "STC_HJ_COMMENT": "comment",
+          "STC_HJ_COMMENTLINE": "comment",
+          "STC_HJ_COMMENTDOC": "docstring",
+          "STC_HJ_NUMBER": "number",
+          "STC_HJ_WORD": "default",
+          "STC_HJ_KEYWORD": "keyword",
+          "STC_HJ_DOUBLESTRING": "string",
+          "STC_HJ_SINGLESTRING": "string",
+          "STC_HJ_TEMPLATELITERAL": "string",
+          "STC_HJ_SYMBOLS": "operator",
+          "STC_HJ_STRINGEOL": "invalid",
+          "STC_HJ_REGEX": "regex",
+          "STC_HPHP_DEFAULT": "default",
+          "STC_HPHP_HSTRING": "string",
+          "STC_HPHP_SIMPLESTRING": "string",
+          "STC_HPHP_WORD": "keyword",
+          "STC_HPHP_NUMBER": "number",
+          "STC_HPHP_VARIABLE": "identifier.variable",
+          "STC_HPHP_HSTRING_VARIABLE": "identifier.variable",
+          "STC_HPHP_COMPLEX_VARIABLE": "identifier.variable",
+          "STC_HPHP_COMMENT": "comment",
+          "STC_HPHP_COMMENTLINE": "comment",
+          "STC_HPHP_OPERATOR": "operator"
+        },
+        "properties": {
+          "fold": "1",
+          "fold.html": "1",
+          "fold.html.preprocessor": "1",
+          "fold.hypertext.comment": "1"
+        }
+      },
+      {
+        "language": "twig",
+        "lexer": "STC_LEX_HTML",
+        "keywords": [
+          "",
+          "async await break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new return static super switch this throw try typeof var void while with yield of get set",
+          "",
+          "apply autoescape block cache deprecated do embed endapply endautoescape endblock endcache endembed endfor endif endmacro endsandbox endset endspaceless endverbatim endwith extends flush for from if import include macro sandbox set spaceless use verbatim with and or not in is b-and b-or b-xor matches starts ends with as only ignore missing defined empty even odd iterable null none same divisible by true false loop _self trans endtrans form_theme stimulus_controller",
+          "",
+          "DOCTYPE doctype"
+        ],
+        "styles": {
+          "STC_H_DEFAULT": "default",
+          "STC_H_TAG": "tag",
+          "STC_H_TAGUNKNOWN": "tag",
+          "STC_H_ATTRIBUTE": "attribute",
+          "STC_H_ATTRIBUTEUNKNOWN": "attribute",
+          "STC_H_NUMBER": "number",
+          "STC_H_DOUBLESTRING": "string",
+          "STC_H_SINGLESTRING": "string",
+          "STC_H_COMMENT": "comment",
+          "STC_H_ENTITY": "keyword2",
+          "STC_H_TAGEND": "tag",
+          "STC_H_XMLSTART": "tag",
+          "STC_H_XMLEND": "tag",
+          "STC_H_CDATA": "string",
+          "STC_H_SGML_DEFAULT": "tag",
+          "STC_H_SGML_COMMAND": "tag",
+          "STC_H_QUESTION": "preprocessor",
+          "STC_H_ASP": "preprocessor",
+          "STC_H_ASPAT": "preprocessor",
+          "STC_H_VALUE": "string",
+          "STC_HJ_START": "default",
+          "STC_HJ_DEFAULT": "default",
+          "STC_HJ_COMMENT": "comment",
+          "STC_HJ_COMMENTLINE": "comment",
+          "STC_HJ_COMMENTDOC": "docstring",
+          "STC_HJ_NUMBER": "number",
+          "STC_HJ_WORD": "default",
+          "STC_HJ_KEYWORD": "keyword",
+          "STC_HJ_DOUBLESTRING": "string",
+          "STC_HJ_SINGLESTRING": "string",
+          "STC_HJ_TEMPLATELITERAL": "string",
+          "STC_HJ_SYMBOLS": "operator",
+          "STC_HJ_STRINGEOL": "invalid",
+          "STC_HJ_REGEX": "regex",
+          "STC_HP_START": "default",
+          "STC_HP_DEFAULT": "default",
+          "STC_HP_COMMENTLINE": "comment",
+          "STC_HP_NUMBER": "number",
+          "STC_HP_STRING": "string",
+          "STC_HP_CHARACTER": "string",
+          "STC_HP_WORD": "keyword",
+          "STC_HP_TRIPLE": "string",
+          "STC_HP_TRIPLEDOUBLE": "string",
+          "STC_HP_CLASSNAME": "class",
+          "STC_HP_DEFNAME": "function",
+          "STC_HP_OPERATOR": "operator",
+          "STC_HP_IDENTIFIER": "identifier",
+          "STC_HPA_START": "default",
+          "STC_HPA_DEFAULT": "default",
+          "STC_HPA_COMMENTLINE": "comment",
+          "STC_HPA_NUMBER": "number",
+          "STC_HPA_STRING": "string",
+          "STC_HPA_CHARACTER": "string",
+          "STC_HPA_WORD": "keyword",
+          "STC_HPA_TRIPLE": "string",
+          "STC_HPA_TRIPLEDOUBLE": "string",
+          "STC_HPA_CLASSNAME": "class",
+          "STC_HPA_DEFNAME": "function",
+          "STC_HPA_OPERATOR": "operator",
+          "STC_HPA_IDENTIFIER": "identifier"
+        },
+        "properties": {
+          "fold": "1",
+          "fold.html": "1",
+          "lexer.html.django": "1"
+        }
+      },
+      {
+        "language": "dotenv",
+        "lexer": "STC_LEX_PROPERTIES",
+        "styles": {
+          "STC_PROPS_DEFAULT": "default",
+          "STC_PROPS_COMMENT": "comment",
+          "STC_PROPS_SECTION": "heading",
+          "STC_PROPS_ASSIGNMENT": "operator",
+          "STC_PROPS_DEFVAL": "keyword2",
+          "STC_PROPS_KEY": "identifier"
+        }
+      }
+    ],
+    "lsp_servers": [
+      {
+        "name": "intelephense",
+        "command": [
+          "intelephense",
+          "--stdio"
+        ],
+        "languages": [
+          "php"
+        ],
+        "trusted_only": false,
+        "install_hint": "intelephense not found - install Node.js, then run: npm install -g intelephense (a project copy in node_modules is used in trusted folders)",
+        "hooks": {
+          "start": "hooks:intelephense_start"
+        }
+      },
+      {
+        "name": "phpactor",
+        "command": {
+          "default": [
+            "phpactor",
+            "language-server"
+          ],
+          "project_dirs": [
+            "vendor/bin"
+          ]
+        },
+        "languages": [
+          "php"
+        ],
+        "enabled": false,
+        "trusted_only": true,
+        "install_hint": "phpactor not found - composer global require phpactor/phpactor (needs PHP with the posix extension: it does not run on native Windows)",
+        "hooks": {
+          "start": "hooks:phpactor_start"
+        }
+      },
+      {
+        "name": "twiggy",
+        "command": [
+          "twiggy-language-server",
+          "--stdio"
+        ],
+        "languages": [
+          "twig"
+        ],
+        "trusted_only": false,
+        "install_hint": "twiggy not found - install Node.js, then run: npm install -g twiggy-language-server",
+        "hooks": {
+          "start": "hooks:twiggy_start"
+        }
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "php",
+        "label": "PHP (Xdebug)",
+        "adapter_id": "php",
+        "command": [
+          "${python}",
+          "-I",
+          "${plugin_dir}/xdebug_bridge.py"
+        ],
+        "languages": [
+          "php"
+        ],
+        "project_markers": [
+          "composer.json"
+        ],
+        "install_hint": "the PHP debugger needs Python (bundled with the editor) and PHP with Xdebug 3 - see the php pack's README",
+        "launch_templates": [
+          {
+            "name": "PHP: Current File",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}"
+          },
+          {
+            "name": "PHP: Listen for Xdebug",
+            "port": 9003
+          }
+        ],
+        "starter_file": "starter.jsonc",
+        "hooks": {
+          "start": "debug:adapter_start"
+        }
+      }
+    ],
+    "settings": {
+      "debug.php_executable": {
+        "default": "",
+        "scope": "machine",
+        "description": "the PHP the debugger runs scripts with (e.g. \"C:/tools/php/php.exe\", a space in the path is fine); empty = php on PATH. The launch key \"runtimeExecutable\" wins. PHP needs the Xdebug 3 extension. Not used when listening for Xdebug (no \"program\")"
+      },
+      "builtin_definitions": {
+        "default": true,
+        "description": "go to definition (F12, Ctrl+click) without a language server, for PHP and Twig files: classes (through Composer), members, functions, variables, CSS classes and JavaScript functions of the markup; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+      },
+      "intelephense.php_version": {
+        "default": "",
+        "description": "PHP version intelephense checks the code against (e.g. \"8.3.0\"); empty = intelephense's own choice (from composer.json, else the newest). lsp.servers.intelephense.settings wins over this"
+      },
+      "intelephense.max_file_size": {
+        "default": 5000000,
+        "description": "PHP files larger than this many bytes are not indexed by intelephense (at most 100000000). lsp.servers.intelephense.settings wins over this"
+      },
+      "twiggy.framework": {
+        "default": "symfony",
+        "description": "the framework twiggy reads routes, functions and globals from: \"symfony\", \"craft\", \"twig\" (plain Twig: set twiggy.vanilla_twig_environment_path) or \"ignore\"; it runs the project's PHP for that, so it is \"ignore\" in a folder that is not trusted, and when PHP, the console or a Craft install cannot be found or the console fails (the Language Servers tab says why)"
+      },
+      "twiggy.php_executable": {
+        "default": "",
+        "scope": "machine",
+        "description": "the PHP twiggy runs the project's bin/console with (e.g. \"C:/tools/php/php.exe\", a space in the path is fine); empty = php on PATH. Needed only for twiggy's Symfony / Craft knowledge"
+      },
+      "twiggy.symfony_console_path": {
+        "default": "",
+        "scope": "machine",
+        "description": "twiggy's Symfony console, relative to the project; empty = twiggy's default (bin/console)"
+      },
+      "twiggy.vanilla_twig_environment_path": {
+        "default": "",
+        "scope": "machine",
+        "description": "with twiggy.framework \"twig\": the PHP file that builds the Twig environment, relative to the project"
+      }
+    }
+  }
+}

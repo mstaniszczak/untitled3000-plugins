@@ -1,0 +1,9 @@
+<?php
+// A stand-in for a Symfony console: prints canned JSON for the two commands twiggy runs.
+$command = $argv[1] ?? '';
+$files = ['debug:router' => 'router.json', 'debug:twig' => 'twig.json'];
+if (!isset($files[$command])) {
+    fwrite(STDERR, "unknown command\n");
+    exit(1);
+}
+readfile(__DIR__ . DIRECTORY_SEPARATOR . $files[$command]);
