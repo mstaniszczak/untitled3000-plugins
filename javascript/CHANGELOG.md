@@ -6,6 +6,15 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- ESLint's findings as problems: when a JavaScript or TypeScript file of a trusted folder is opened,
+  after each save, and by the commands *ESLint: Check File*, *ESLint: Check Project* and *ESLint: Clear
+  Problems*, what the project's own `node_modules/eslint` finds is shown as squiggles and rows of the
+  Problems pane, at the exact place, with the rule's name. One run at a time per project, a time limit, limits on
+  the output; quiet in a project without ESLint or its configuration. Settings `javascript.eslint.on_open`,
+  `.on_save`, `.timeout_s`, `.extra_args`, `.tool_path`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

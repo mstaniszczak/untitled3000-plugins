@@ -32,7 +32,8 @@ Based on [untitled3000#10](https://github.com/mstaniszczak/untitled3000/pull/10)
   [bstaniszczak](https://github.com/bstaniszczak).
 - The language server for JavaScript and TypeScript is the editor's own `typescript` (this pack
   declares no second one, and no language: the editor's `javascript` syntax covers `.js .mjs .cjs
-  .jsx .ts .tsx`). ESLint, HTML, CSS and JSON servers are not part of this pack.
+  .jsx .ts .tsx`). HTML, CSS and JSON servers are not part of this pack.
+- **ESLint**: what the project's own ESLint finds, as problems (see [ESLint](#eslint)).
 
 ## Requirements
 
@@ -121,15 +122,44 @@ one in the code it tests both stop.
   line (Vitest's own `--inspectBrk` break), then at your breakpoints in the test and the code.
   `--testTimeout=0 --hookTimeout=0` keep a test or a hook (`beforeEach` …) from timing out while you look around (a hook held at a breakpoint for 12 s still passed in Vitest 5.1 without the second flag; it is there for versions that count the time).
 
+## ESLint
+
+In a **trusted** folder the problems the project's own ESLint finds are shown as squiggles and rows of
+the **Problems** pane (F8 / Shift+F8), next to the language server's, with the rule's name as the code:
+
+- **when a JavaScript or TypeScript file is opened and after each save** (`javascript.eslint.on_open`, `javascript.eslint.on_save`).
+  ESLint reads the file on disk: unsaved edits are not checked, but they move the problems that are shown;
+- **by command**: *ESLint: Check File*, *ESLint: Check Project* (every file the configuration does not
+  leave out; in a project with a `composer.json` also without `vendor`, `var`, `public/build`,
+  `public/bundles` and `public/assets`), *ESLint: Clear Problems*.
+
+What runs is `node_modules/eslint` of the file's folder or the nearest folder above it, up to the
+project folder (in a monorepo each package uses its own), with Node.js from `PATH` and the project's
+configuration (`eslint.config.*`, or `.eslintrc.*` with ESLint 8). Nothing is installed for you: `npm install --save-dev eslint`. A project without ESLint
+or without a configuration for it stays quiet; the commands say what is missing. A broken
+configuration is said once in the status bar, with the whole message in the Plugins log. Errors and warnings are
+the ones of the configuration. One run at a time per project; checked with ESLint 8.57, 9.39 and 10.17.
+
+ESLint, its configuration and its plugins are code of the project, so nothing runs in a folder
+that is not trusted. Not supported: projects inside WSL, Yarn Plug'n'Play (no `node_modules`; name the
+program in `tool_path`), fixing problems (`--fix`), files of other types (`.vue`, `.json`).
+
 ## Settings
 
 | Setting | Meaning |
 |---|---|
 | `javascript.debug.node_executable` | the Node the debugger runs scripts with; empty = `node` on `PATH` |
 | `javascript.builtin_definitions` | go to definition without a server (default on) |
+| `javascript.eslint.on_open` | (default on) check a file when it is opened |
+| `javascript.eslint.on_save` | (default on) check a file after each save |
+| `javascript.eslint.timeout_s` | (default 60) seconds one run may take |
+| `javascript.eslint.extra_args` | more arguments, a list: `["--config", "tools/eslint.config.mjs"]` (a project sets it only in a trusted folder) |
+| `javascript.eslint.tool_path` | another ESLint: a script (run with `node`; relative to the project), a program, or a list `["C:/node/node.exe", "<script>"]` (likewise) |
 
 ## Tests
 
-`uv run pytest tests/javascript` (logic only). The real-Node tests (`test_real_node.py`) use
+`uv run pytest tests/javascript tests/lintkit` (logic only). The real-ESLint test runs with
+`LINT_PREFIXES=<folder>` (`npm install --prefix <folder> eslint`; several folders, one per version, separated
+like `PATH`). The real-Node tests (`test_real_node.py`) use
 `JS_DEBUG_NODE` (the `node` executable) or else `node` from `PATH`, and are skipped without a
 Node.js 18 or newer; the in-editor F5 test is `editor_tests/test_javascript_debug_in_editor.py`.

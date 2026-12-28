@@ -41,6 +41,7 @@ has the outline and go to definition too.
   pack is installed). Nothing is installed for you. Based on
   [untitled3000-plugins#19](https://github.com/mstaniszczak/untitled3000-plugins/pull/19) by
   [bstaniszczak](https://github.com/bstaniszczak).
+- **Stylelint**: what the project's own Stylelint finds, as problems (see [Stylelint](#stylelint)).
 - **Without a server** (editor 0.10.1, plugin API 1.9):
   - the **Outline** pane, Goto Anything `@` and the "you are here" marker list the rules
     (nested ones below their parent), `@media` / `@supports` / `@container` / `@layer` groups,
@@ -67,6 +68,28 @@ has the outline and go to definition too.
   answer instead of a similar one. Going from a class in HTML, Twig or JSX to its rule belongs
   to the packs of those languages.
 
+## Stylelint
+
+In a **trusted** folder the problems the project's own Stylelint finds are shown as squiggles and rows of
+the **Problems** pane (F8 / Shift+F8), next to the language server's, with the rule's name as the code:
+
+- **when a CSS, SCSS or Less file is opened and after each save** (`css.stylelint.on_open`, `css.stylelint.on_save`).
+  Stylelint reads the file on disk: unsaved edits are not checked, but they move the problems that are shown;
+- **by command**: *Stylelint: Check File*, *Stylelint: Check Project* (every file the configuration does not
+  leave out; in a project with a `composer.json` also without `vendor`, `var`, `public/build`,
+  `public/bundles` and `public/assets`), *Stylelint: Clear Problems*.
+
+What runs is `node_modules/stylelint` of the file's folder or the nearest folder above it, up to the
+project folder (in a monorepo each package uses its own), with Node.js from `PATH` and the project's
+configuration (`stylelint.config.*`, `.stylelintrc.*`; SCSS needs one made for it, e.g. `stylelint-config-standard-scss`). Nothing is installed for you: `npm install --save-dev stylelint`. A project without Stylelint
+or without a configuration for it stays quiet; the commands say what is missing. A broken
+configuration is said once in the status bar, with the whole message in the Plugins log. Errors and warnings are
+the ones of the configuration. One run at a time per project; checked with Stylelint 15.11 and 18.3.
+
+Stylelint, its configuration and its plugins are code of the project, so nothing runs in a folder
+that is not trusted. Not supported: projects inside WSL, Yarn Plug'n'Play (no `node_modules`; name the
+program in `tool_path`), fixing problems (`--fix`), styles inside other files (`.vue`, `.html`).
+
 ## Settings
 
 Settings are `css.<key>` in `settings.jsonc` (or a project's `.untitled/project.json`).
@@ -84,6 +107,11 @@ Settings are `css.<key>` in `settings.jsonc` (or a project's `.untitled/project.
 | `css.lint.id_selector` | `"ignore"` | `#name` selectors |
 | `css.lint.zero_units` | `"ignore"` | `0px` |
 | `css.builtin_definitions` | `true` | go to definition without a server (editor 0.10.1); `false` switches it off |
+| `css.stylelint.on_open` | `true` | check a file when it is opened |
+| `css.stylelint.on_save` | `true` | check a file after each save |
+| `css.stylelint.timeout_s` | `60` | seconds one run may take |
+| `css.stylelint.extra_args` | `[]` | more arguments, a list: `["--config", "tools/stylelint.config.mjs"]` (a project sets it only in a trusted folder) |
+| `css.stylelint.tool_path` | `""` | another Stylelint: a script (run with `node`; relative to the project), a program, or a list `["C:/node/node.exe", "<script>"]` (likewise) |
 
 The server is always sent its **complete** settings: for each of `css`, `scss` and `less` the
 `validate`, `lint` (all 20 rules), `completion`, `hover` and `importAliases` sections, answered
@@ -120,7 +148,8 @@ cost, depth and result limits, imports that leave the project, junctions, cancel
 the program lookup of npm's `.cmd` shim, and — switched on by an environment variable — the
 real server: set `CSS_SERVER_DIR` to the folder that has `vscode-css-language-server` (`npm
 install --prefix <dir> vscode-langservers-extracted`, then `<dir>/node_modules/.bin`); without it
-that test skips. `editor_tests/test_css_in_editor.py` colours real snippets in the real editor,
+that test skips. Stylelint: `tests/lintkit/` and, against the real one, `LINT_PREFIXES=<folder>` (`npm install
+--prefix <folder> stylelint`). `editor_tests/test_css_in_editor.py` colours real snippets in the real editor,
 shows the outline and follows definitions (editor 0.10.1; see the Vim plugin's README, section
 Tests, for how in-editor tests are run).
 

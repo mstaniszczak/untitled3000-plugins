@@ -2,7 +2,7 @@
   "name": "javascript",
   "display_name": "JavaScript and Node.js debugging",
   "version": "0.2.0",
-  "description": "JavaScript (and TypeScript that Node runs) as a language pack: debugging with Node.js (run the current script, or attach to a process started with --inspect), go to definition across the project's modules without a language server, Jest (launch) and Vitest (attach) under the debugger, and Prettier under Format File.",
+  "description": "JavaScript (and TypeScript that Node runs) as a language pack: debugging with Node.js (run the current script, or attach to a process started with --inspect), go to definition across the project's modules without a language server, Jest (launch) and Vitest (attach) under the debugger, Prettier under Format File, and the problems the project's ESLint finds.",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
@@ -48,7 +48,47 @@
       "builtin_definitions": {
         "default": true,
         "description": "go to definition (F12, or Ctrl+click when the editor setting editor.ctrl_click is definition: editor 0.10.2+) in JavaScript and TypeScript files without a language server: the module an import / require names, and what an imported or declared name is; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+      },
+      "eslint.on_open": {
+        "default": true,
+        "description": "check a file with the project's ESLint when it is opened (a trusted folder whose node_modules has ESLint)"
+      },
+      "eslint.on_save": {
+        "default": true,
+        "description": "check a file with the project's ESLint after each save (a trusted folder whose node_modules has ESLint); one run at a time per project"
+      },
+      "eslint.timeout_s": {
+        "default": 60,
+        "description": "seconds one ESLint run may take; after that it and the processes it started are ended"
+      },
+      "eslint.extra_args": {
+        "default": [],
+        "scope": "machine",
+        "description": "extra command-line arguments for ESLint, a list, e.g. [\"--config\", \"tools/eslint.config.mjs\"]"
+      },
+      "eslint.tool_path": {
+        "default": "",
+        "scope": "machine",
+        "description": "the ESLint to run instead of the project's copy in node_modules: a script (it runs with node; relative to the project), a program, or a list like [\"C:/node/node.exe\", \"node_modules/eslint/bin/...\"]"
       }
-    }
+    },
+    "commands": [
+      {
+        "id": "javascript.eslint_check_file",
+        "title": "ESLint: Check File",
+        "when": "syntax == 'javascript'",
+        "description": "Run the project's ESLint for the active JavaScript or TypeScript file (the file on disk: save first) and show what it finds as problems (squiggles, the Problems pane). Only in a trusted folder."
+      },
+      {
+        "id": "javascript.eslint_check_project",
+        "title": "ESLint: Check Project",
+        "description": "Run the project's ESLint for every JavaScript or TypeScript file its configuration does not leave out and show what it finds as problems. Only in a trusted folder."
+      },
+      {
+        "id": "javascript.eslint_clear",
+        "title": "ESLint: Clear Problems",
+        "description": "Remove ESLint's problems from every file and stop a running check."
+      }
+    ]
   }
 }
