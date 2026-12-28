@@ -29,15 +29,15 @@ PREFIX = Path(os.environ.get("LINT_PREFIXES", "").split(os.pathsep)[0] or "none"
 REAL = (PREFIX / "node_modules" / "eslint").is_dir() and bool(shutil.which("node"))
 
 FAKE = """\
-import json, sys
+import json, re, sys
 kind, path = sys.argv[1], sys.argv[-1]
 text = open(path, encoding="utf-8", newline="").read()
-word, rule = {"eslint": ("==", "eqeqeq"), "stylelint": ("#ggg", "color-no-invalid-hex")}[kind]
+word, rule = {"eslint": ("(?<!=)==(?!=)", "eqeqeq"),
+              "stylelint": ("#ggg", "color-no-invalid-hex")}[kind]
 found = []
 for n, line in enumerate(text.splitlines(), 1):
-    at = line.find(word)
-    if at >= 0:
-        found.append({"line": n, "column": at + 1, "endLine": n, "endColumn": at + 1 + len(word),
+    for m in re.finditer(word, line):
+        found.append({"line": n, "column": m.start() + 1, "endLine": n, "endColumn": m.end() + 1,
                       "message": "Bad.", "text": f"Bad. ({rule})", "ruleId": rule, "rule": rule,
                       "severity": 2 if kind == "eslint" else "error"})
 print(json.dumps([{"filePath": path, "source": path, "messages": found, "warnings": found}]))
