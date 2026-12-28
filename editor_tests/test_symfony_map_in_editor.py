@@ -283,3 +283,25 @@ def test_services_autowiring_and_env_variables(frame: tuple[Any, Path]) -> None:
         assert pump(lambda: arrived(editor, clock), timeout=TIMEOUT)
     finally:
         window_type.quick_panel = real_panel
+
+
+def test_a_parameter_in_twig_and_php(frame: tuple[Any, Path]) -> None:
+    editor, root = frame
+    defaults = root / "config/modules_defaults.yaml"  # loaded by the project's own Kernel.php
+    defaults.write_text("parameters:\n    app_popup: 1800\n", encoding="utf-8")
+    page = root / "templates/popup.html.twig"
+    page.write_text(
+        "<script>\n    {% set popup = parameter('app_popup') %}\n</script>\n", encoding="utf-8"
+    )
+    user = root / "src/Popup.php"
+    user.write_text(
+        "<?php\nnamespace App;\n\nclass Popup\n{\n    public function time(): int\n    {\n"
+        "        return $this->container->getParameter('app_popup');\n    }\n}\n",
+        encoding="utf-8",
+    )
+    editor.app.trust.store.untrust(root.parent)  # the source reading only
+    for path in (page, user):
+        view = open_file(editor, path)
+        assert pump(lambda: MODULE in sys.modules, timeout=TIMEOUT)
+        f12(editor, view, "'app_popup'")
+        assert pump(lambda: arrived(editor, defaults), timeout=TIMEOUT)

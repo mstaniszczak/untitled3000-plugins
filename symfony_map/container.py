@@ -26,7 +26,7 @@ from .index import bounded
 if TYPE_CHECKING:
     from .main import Config, Project, SymfonyMap
 
-SYNTAXES = config_refs.SYNTAXES  # yaml, php, dotenv
+SYNTAXES = config_refs.SYNTAXES  # yaml, php, twig, dotenv
 TIMEOUT = 6.0
 LOOKUP_DEADLINE = 4.5
 MAX_TAB_CHARS = 1_000_000
@@ -56,7 +56,7 @@ class ContainerFeature:
         ctx.hover_provider(self.hover, syntaxes=list(SYNTAXES), timeout=4.0)
         ctx.completion_provider(
             self.complete,
-            syntaxes=["yaml", "php"],
+            syntaxes=["yaml", "php", "twig"],
             trigger_characters=["'", '"', "@", "%", "(", "."],
             timeout=4.0,
         )

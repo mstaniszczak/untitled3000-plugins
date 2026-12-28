@@ -57,6 +57,93 @@ def test_services_of_the_source(shop: Path) -> None:
     assert c.decorators == {"App\\Pay\\Rates": "App\\Pay\\CachedRates"}
 
 
+def put(root: Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def test_imports_are_followed(tmp_path: Path) -> None:
+    root = tmp_path / "shop"
+    put(tmp_path, {"outside.yaml": "parameters:\n    out: 1\n"})
+    put(
+        root,
+        {
+            "config/services.yaml": (
+                "imports:\n"
+                "    - { resource: parameters.yaml }\n"
+                "    - resource: 'more/'\n"
+                "    - '../mod/*/params.yaml'\n"
+                "    - ../../outside.yaml\n"
+                "    - { resource: '%kernel.project_dir%/config/late.yaml', ignore_errors: true }\n"
+                "    - { resource: gone.yaml, ignore_errors: not_found }\n"
+                "parameters:\n    own: services\n"
+                "when@test:\n    imports: [{ resource: only_test.yaml }]\n"
+            ),
+            "config/parameters.yaml": (
+                "imports:\n    - { resource: services.yaml }\n"  # a circle
+                "parameters:\n    own: imported\n    both: early\n    p: 1\n"
+            ),
+            "config/late.yaml": "parameters:\n    both: late\n",
+            "config/more/a/deep.yaml": "services:\n    deep: { class: App\\Deep }\n",
+            "config/only_test.yaml": "parameters:\n    both: test\n    t: 1\n",
+            "mod/A/params.yaml": "parameters:\n    a: 1\n",
+            "mod/A/other.yaml": "parameters:\n    other: 1\n",
+        },
+    )
+    c = read(root)
+    values = {q.name: q.value for q in c.parameters.values()}
+    # the importing file wins, then the later import; another environment's never does
+    assert values == {"own": "services", "both": "late", "p": "1", "a": "1", "t": "1"}
+    assert c.services["deep"].cls == "App\\Deep"
+
+
+def test_files_only_php_code_loads_give_parameters(tmp_path: Path) -> None:
+    put(
+        tmp_path,
+        {
+            "config/services.yaml": "parameters:\n    a: known\n",
+            "config/modules_defaults.yaml": (
+                "imports:\n    - { resource: '../src/Mod/params.yaml' }\n"
+                "parameters:\n #a comment\n    a: loose\n    popup: 1800 #30 min\n"
+                "services:\n    loose: { class: App\\Loose }\n"
+            ),
+            "config/routes.yaml": "parameters:\n    path: /x\n",
+            "src/Mod/params.yaml": "parameters:\n    mod: 1\n",
+        },
+    )
+    c = read(tmp_path)
+    assert {q.name: q.value for q in c.parameters.values()} == {
+        "a": "known",
+        "popup": "1800",
+        "mod": "1",
+    }
+    assert c.services == {}  # it may never be loaded: no service, no autowiring from it
+
+
+def test_an_import_through_a_linked_folder(tmp_path: Path) -> None:
+    put(
+        tmp_path,
+        {
+            "config/services.yaml": (
+                "imports:\n    - { resource: ../src/Modules/A/p.yaml }\n"
+                "    - { resource: '../src/Modules/*/q.yaml' }\n"
+            ),
+            "Modules/A/p.yaml": "parameters:\n    p: 1\n",
+            "Modules/A/q.yaml": "parameters:\n    q: 1\n",
+        },
+    )
+    (tmp_path / "src").mkdir()
+    try:
+        (tmp_path / "src/Modules").symlink_to(tmp_path / "Modules", target_is_directory=True)
+    except OSError:
+        pytest.skip("no right to make symbolic links")
+    paths = ["config/services.yaml", "Modules/A/p.yaml", "Modules/A/q.yaml"]  # the real ones
+    c = services.read_container(tmp_path, scan.Psr4.read(tmp_path), paths)
+    assert set(c.parameters) == {"p", "q"}
+
+
 def test_autowiring_as_symfony_does_it(shop: Path) -> None:
     c = read(shop)
     assert wired(c, "App\\Service\\Checkout") == {
@@ -228,6 +315,12 @@ def test_secrets_are_not_shown() -> None:
         ("dotenv", "MAIL_COPY=x", "COPY", "env_name", "MAIL_COPY"),
         ("dotenv", "# MAIL_COPY=x", "COPY", None, ""),
         ("twig", "'@app.mailer'", "app", None, ""),
+        ("twig", "{% set t = parameter('app.x') %}", "app", "parameter", "app.x"),
+        ("twig", '{{ parameter( "app.x" ) }}', "app", "parameter", "app.x"),
+        ("twig", "{{ env('APP_X') }}", "APP", "env", "APP_X"),
+        ("twig", "{{ form.parameter('app.x') }}", "app", None, ""),
+        ("twig", "{{ my_parameter('app.x') }}", "app", None, ""),
+        ("twig", "{{ parameter('%app.x%') }}", "app", None, ""),
     ],
 )
 def test_refs(syntax: str, line: str, needle: str, kind: str | None, name: str) -> None:
@@ -248,6 +341,9 @@ def test_refs(syntax: str, line: str, needle: str, kind: str | None, name: str) 
         ("php", "#[Autowire(env: '|')]", "env", ""),
         ("php", "$x = 'a@|'", None, ""),
         ("php", "$x = |", None, ""),
+        ("twig", "{{ parameter('app|') }}", "parameter", "app"),
+        ("twig", "{{ path('app|') }}", None, ""),
+        ("twig", "{{ '%app|' }}", None, ""),
     ],
 )
 def test_what_is_being_typed(syntax: str, text: str, kind: str | None, typed: str) -> None:
@@ -314,6 +410,26 @@ def test_go_to_definition(shop: Path) -> None:
     assert go(ctx, dotenv, "MAIL_FROM}") == [(".env", 2), (".env.local", 1)]
     compose = view_of(shop, "compose.yaml")  # outside config/: not Symfony's YAML
     assert ctx.definitions[1](compose, 5) is None
+
+
+def test_a_parameter_in_twig(shop: Path) -> None:
+    put(
+        shop,
+        {
+            "config/modules_defaults.yaml": "parameters:\n    app_popup: 1800\n",
+            "templates/p.html.twig": (
+                "<script>{% set t = parameter('app_popup') %}{{ parameter('nope') }}</script>"
+            ),
+        },
+    )
+    ctx, _window = start(shop)
+    rel = shop / "templates/p.html.twig"
+    view = FakeView(rel.read_text(encoding="utf-8"), path=rel, syntax="twig")
+    assert go(ctx, view, "app_popup") == [("modules_defaults.yaml", 1)]
+    assert go(ctx, view, "nope") == []
+    assert ctx.resolve(ctx.hovers[1](view, view.text().index("nope") + 1)) is None
+    h = ctx.resolve(ctx.hovers[1](view, view.text().index("app_popup") + 1))
+    assert "`1800`" in h.markdown
 
 
 def test_hovers(shop: Path) -> None:

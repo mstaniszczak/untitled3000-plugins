@@ -3,8 +3,10 @@ declared, and what autowiring puts into a parameter.
 
 * **from the source** (:func:`read_container`) - ``config/services*.yaml`` and
   ``config/services/`` (services, aliases, ``bind``, ``resource`` folders with ``exclude``,
-  arguments, parameters), ``#[AsAlias]``, ``#[AsDecorator]``, interfaces with one
-  implementation. Services of bundles and PHP / XML configuration are not seen;
+  arguments, parameters) and the files they ``imports:``, ``#[AsAlias]``, ``#[AsDecorator]``,
+  interfaces with one implementation. Of the other ``config/*.yaml`` files (loaded by the
+  application's own kernel code, which is not read) only the parameters count. Services of
+  bundles and PHP / XML configuration are not seen;
 * **from the console** (:func:`parse_container`) - ``debug:container --format=json``: every
   service and alias, and the arguments the compiled container really passes.
 
@@ -35,6 +37,7 @@ SCALARS = frozenset(
 )
 ENVIRONMENT = "dev"  # whose configuration is read, as bin/console does by default
 MAX_PATTERNS = 64  # what braces in a "resource" / "exclude" may expand to
+MAX_IMPORTED = 2000  # configuration files read because of "imports:"
 MAX_FOLLOW = 10  # aliases followed one after another
 MAX_VENDOR_MAP = 2_000_000
 #: parameters the kernel always sets (their values depend on the machine)
@@ -125,6 +128,17 @@ def is_config_file(rel: str) -> bool:
     return rest.startswith(("services", "packages/"))
 
 
+def is_loose_config_file(rel: str) -> bool:
+    """Another YAML file directly in ``config/``: whether and when it is loaded only PHP code
+    knows (a multi-tenant kernel, say)."""
+    return (
+        rel.endswith((".yaml", ".yml"))
+        and rel.startswith("config/")
+        and rel.count("/") == 1
+        and not rel.startswith(("config/services", "config/routes"))
+    )
+
+
 def _environment(rel: str) -> str:
     """The environment a whole file is for (``services_test.yaml``, ``packages/dev/``), or ""."""
     name = rel.rsplit("/", 1)[-1].rsplit(".", 1)[0]
@@ -177,6 +191,7 @@ def read_yaml(
     resources: list[_Resource],
     environments: Callable[[str], bool] = lambda e: e == "",
     environment: str = "",
+    parameters_only: bool = False,
 ) -> None:
     """Add what one configuration file (for ``environment``, "" for all) declares to ``c``: the
     sections whose environment ``environments`` accepts. What is there already wins."""
@@ -194,7 +209,7 @@ def read_yaml(
                 named = Named(path[1], yamlish.scalar(e.value), file, e.line)
                 c.parameters.setdefault(path[1], named)
             continue
-        if path[0] != "services":
+        if path[0] != "services" or parameters_only:
             continue
         sid, rest = path[1].removeprefix("\\"), path[2:]
         if sid == "_defaults":
@@ -303,6 +318,111 @@ def _matcher(folder: Path, root: Path, patterns: Sequence[str]) -> re.Pattern[st
     return re.compile(f"(?:{'|'.join(parts)})(?:/.*)?", re.S)
 
 
+def imports(text: str) -> list[tuple[str, str]]:
+    """``(resource, environment)`` of every item of ``imports:``, in the order of the file."""
+    out: list[tuple[str, str]] = []
+    for e in yamlish.entries(text):
+        path, environment = e.path, ""
+        if path[0].startswith("when@"):
+            path, environment = path[1:], path[0][len("when@") :]
+        if path[:1] != ("imports",):
+            continue
+        if path[1:] in (("-", "resource"), ("-",)):
+            raw = [e.value]
+        elif len(path) == 1 and e.value.startswith("["):
+            raw = php.split_top(e.value[1:].removesuffix("]"))
+        else:
+            continue
+        for value in map(str.strip, raw):
+            if value.startswith("{"):
+                value = yamlish.flow_map(value).get("resource", "")
+            if resource := yamlish.scalar(value):
+                out.append((resource, environment))
+    return out
+
+
+class _Imports:
+    """The project's YAML files an ``imports:`` item names: a file, a folder or a pattern. Only
+    files of the editor's list are answered; a folder that is a link is followed to them."""
+
+    def __init__(self, root: Path, paths: Sequence[str]) -> None:
+        self.root = root
+        self.files = {
+            f"{root.as_posix()}/{rel}": rel for rel in paths if rel.endswith((".yaml", ".yml"))
+        }
+        self.real_root = os.path.realpath(root).replace("\\", "/")
+
+    def named(self, folder: Path, resource: str) -> list[str]:
+        resource = resource.replace("\\", "/")
+        fixed = re.split(r"[*?{]", resource.replace("%kernel.project_dir%", ""), maxsplit=1)[0]
+        if "%" in fixed:
+            return []
+        found = self._matching(folder, resource)
+        if found:
+            return found
+        # "../src/Modules/x.yaml" where src/Modules is a link to ../Modules
+        full = resource.replace("%kernel.project_dir%", self.root.as_posix())
+        full = full if os.path.isabs(full) else f"{folder.as_posix()}/{full}"
+        head = re.split(r"[*?{]", full, maxsplit=1)[0]
+        base = head if head == full else head.rsplit("/", 1)[0]
+        real = os.path.realpath(base).replace("\\", "/")
+        if real != self.real_root and not real.startswith(f"{self.real_root}/"):
+            return []
+        return self._matching(
+            folder, self.root.as_posix() + real[len(self.real_root) :] + full[len(base) :]
+        )
+
+    def _matching(self, folder: Path, resource: str) -> list[str]:
+        if not re.search(r"[*?{%]", resource):
+            full = resource if os.path.isabs(resource) else f"{folder.as_posix()}/{resource}"
+            exact = self.files.get(os.path.normpath(full).replace("\\", "/"))
+            if exact is not None:
+                return [exact]
+            if resource.endswith((".yaml", ".yml", ".php", ".xml")):
+                return []
+        rx = _matcher(folder, self.root, [resource])
+        return [] if rx is None else [r for full, r in self.files.items() if rx.fullmatch(full)]
+
+
+@dataclass(frozen=True, slots=True)
+class _ConfigFile:
+    file: str
+    text: str
+    environment: str
+    parameters_only: bool
+
+
+def _config_files(
+    root: Path, paths: Sequence[str], budget: Budget | None = None
+) -> list[_ConfigFile]:
+    """The configuration files, what wins first: a file before the files it imports, a later
+    import before an earlier one, the files nobody is known to load last."""
+    out: list[_ConfigFile] = []
+    texts: dict[str, str] = {}
+    seen: set[tuple[str, str]] = set()
+    named = _Imports(root, paths)
+    loaded = sorted(filter(is_config_file, paths), key=lambda r: ("/packages/" in r, r))
+    loose = sorted(filter(is_loose_config_file, paths))
+    for start, parameters_only in [(r, False) for r in loaded] + [(r, True) for r in loose]:
+        todo = [(start, _environment(start))]
+        while todo and len(out) < len(loaded) + len(loose) + MAX_IMPORTED:
+            rel, environment = todo.pop()
+            if (rel, environment) in seen or (rel, "") in seen:
+                continue
+            seen.add((rel, environment))
+            if budget is not None:
+                budget.check()
+            path = root.joinpath(*rel.split("/"))
+            if rel not in texts:
+                texts[rel] = scan.read_text(path, root).replace("\r\n", "\n")
+            out.append(_ConfigFile(str(path), texts[rel], environment, parameters_only))
+            if "imports" in texts[rel]:
+                for resource, when in imports(texts[rel]):  # the last one is popped first
+                    for r in named.named(path.parent, resource):
+                        todo.append((r, when or environment))
+    return out
+
+
 type ClassCache = dict[str, tuple[tuple[int, int], list[ClassInfo]]]
 
 
@@ -358,15 +478,11 @@ def read_container(
     """The container as far as the source tells it."""
     c = Container()
     resources: list[_Resource] = []
-    files = [
-        (str(f), scan.read_text(f, root).replace("\r\n", "\n"), _environment(rel))
-        for rel in sorted(filter(is_config_file, paths), key=lambda r: ("/packages/" in r, r))
-        for f in [root.joinpath(*rel.split("/"))]
-    ]
+    files = _config_files(root, paths, budget)
 
     def read(environments: Callable[[str], bool]) -> None:
-        for file, text, environment in files:
-            read_yaml(text, file, c, resources, environments, environment)
+        for f in files:
+            read_yaml(f.text, f.file, c, resources, environments, f.environment, f.parameters_only)
 
     read(lambda e: e == ENVIRONMENT)  # overrides what holds for every environment
     read(lambda e: e == "")

@@ -145,13 +145,13 @@ In `path('blog_show')`, `url(...)`, `$this->generateUrl(...)`, `$this->redirectT
 
 ### Services, parameters and environment variables
 
-In the YAML files below `config/`, in PHP strings and in `.env` files:
+In the YAML files below `config/`, in PHP strings, in Twig and in `.env` files:
 
 | On | Go to definition opens |
 |---|---|
 | `'@app.mailer'`, `alias: app.mailer`, `#[Autowire(service: 'app.mailer')]`, `->get('app.mailer')` | the service's class, and its declaration in `config/` (a list when there are both) |
 | `App\Pay\Gateway` in YAML (a key, `class:`, a factory's `Class::method`) | the class or method, also in `vendor/` |
-| `'%app.currency%'`, `getParameter('app.currency')`, `#[Autowire(param: 'app.currency')]` | the line of `parameters:` that sets it |
+| `'%app.currency%'`, `getParameter('app.currency')`, `#[Autowire(param: 'app.currency')]`, `parameter('app.currency')` in Twig (Symfony has no such function; many applications add one) | the line of `parameters:` that sets it |
 | `'%env(resolve:MAILER_DSN)%'`, `#[Autowire(env: 'X')]`, `$_ENV['X']`, `getenv('X')`, `${X}` in `.env` | the assignment in every `.env` file that has it, in the order Symfony reads them |
 | the name in an assignment of a `.env` file | where the variable is used |
 
@@ -167,11 +167,17 @@ In the YAML files below `config/`, in PHP strings and in `.env` files:
   `env(...)` after `%`, variable names in `%env(...)%` and `#[Autowire(env: '...')]`.
 
 The source reading knows `config/services*.yaml`, `config/services/` and `config/packages/` (with
-`when@dev`; what only another environment has never wins), `resource` folders with `exclude`,
+`when@dev`; what only another environment has never wins), the files they name under `imports:`
+(files, folders and patterns, among the files the editor lists), `resource` folders with `exclude`,
 `bind`, `#[AsAlias]`, `#[AsDecorator]`, `#[Exclude]` and interfaces with one implementation. For
 the services of bundles run *Go to Service* or *Show Autowiring* once in a trusted folder: the
 console's answer is kept, and after a save it still tells the bundles' services while the
 project's own are read from the source again.
+
+Of the other files directly in `config/` (`config/modules_defaults.yaml`) and their imports the
+parameters are read too, because a project's own `Kernel.php` may load them. When a parameter is
+set in several files, the one in the places above wins; what PHP code chooses while it runs (the
+configuration of one client, say) is not known.
 
 ### Commands
 
@@ -213,8 +219,8 @@ Write them as `"symfony_map": {"live": false}` in `settings.jsonc`, or per proje
 * Routes in annotations (`@Route` docblocks), in XML or built in PHP are only seen by the
   live reading.
 * Services configured in PHP or XML files (`config/services.php`), by a bundle or by a compiler
-  pass are only seen by the live reading. Imports (`imports:`) of files outside the places above
-  are not followed.
+  pass are only seen by the live reading. The same goes for services in a YAML file that only
+  PHP code loads.
 * Twig extensions and bundle code in `vendor/` are not searched; blocks, macros and PHP classes
   are the language servers' (`twiggy`, `intelephense`).
 * The entity diagram reads attributes only - not XML / YAML mappings, not embeddables'

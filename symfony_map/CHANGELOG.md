@@ -9,7 +9,8 @@ All notable changes to this plugin are documented here. The format follows
 ### Added
 
 - The **service container**: go to definition, hover and completion for service ids and parameters
-  in `config/*.yaml` and PHP strings, and for class names in YAML (also in `vendor/`); the command
+  in `config/*.yaml`, PHP strings and `parameter('...')` in Twig (a function applications add
+  themselves), and for class names in YAML (also in `vendor/`); the command
   *Symfony: Go to Service…*.
 - **Autowiring**: hovering an injected `$variable` (or `$this->variable`) tells which service
   Symfony passes and why; *Symfony: Show Autowiring…* lists it for the whole class. Read from

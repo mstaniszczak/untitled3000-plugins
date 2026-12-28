@@ -41,9 +41,9 @@ def view_of(project: Path, rel: str) -> FakeView:
 
 def test_providers_are_for_php_and_twig(project: Path) -> None:
     ctx, _window, _sf = start(project)
-    assert ctx.syntaxes["definition"] == [["php", "twig"], ["yaml", "php", "dotenv"]]
-    assert ctx.syntaxes["hover"] == [["php", "twig"], ["yaml", "php", "dotenv"]]
-    assert ctx.syntaxes["completion"] == [["php", "twig"], ["yaml", "php"]]
+    assert ctx.syntaxes["definition"] == [["php", "twig"], ["yaml", "php", "twig", "dotenv"]]
+    assert ctx.syntaxes["hover"] == [["php", "twig"], ["yaml", "php", "twig", "dotenv"]]
+    assert ctx.syntaxes["completion"] == [["php", "twig"], ["yaml", "php", "twig"]]
     assert ctx.provider_args["fallback"] == {
         "syntaxes": ["php", "twig", "html"],
         "timeout": plugin.PROVIDER_TIMEOUT,

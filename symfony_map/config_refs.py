@@ -5,6 +5,7 @@ parameter or an environment variable.
   ``'%app.currency%'``, ``'%env(resolve:MAILER_DSN)%'``;
 * PHP strings: ``#[Autowire(service: 'x')]``, ``->get('x')``, ``getParameter('x')``,
   ``#[Autowire(env: 'X')]``, ``$_ENV['X']``, ``getenv('X')`` and ``%...%`` in any string;
+* Twig: ``parameter('x')`` and ``env('X')``, functions many applications add themselves;
 * ``.env``: the name of an assignment, ``${X}`` in a value.
 
 Pure: a line and a column in, a :class:`Ref` out."""
@@ -33,6 +34,10 @@ _PHP_CALLS = (
         True,
         re.compile(r"(?:\bparam\s*:|\b(?:get|has|set)Parameter\s*\(|\bparam\s*\()\s*$"),
     ),
+)
+_TWIG_CALLS = (
+    ("parameter", False, re.compile(r"(?<![\w.|$>])(?:parameter|param|getParameter)\s*\(\s*$")),
+    ("env", False, re.compile(r"(?<![\w.|$>])env\s*\(\s*$")),
 )
 _DOTENV_NAME = re.compile(r"[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)=")
 _DOTENV_REF = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
@@ -84,8 +89,9 @@ def _string_at(line: str, col: int) -> re.Match[str] | None:
     return next((m for m in _QUOTED.finditer(line) if m.start(2) <= col <= m.end(2)), None)
 
 
-def _call(before: str) -> tuple[str, bool] | None:
-    return next(((kind, sure) for kind, sure, rx in _PHP_CALLS if rx.search(before)), None)
+def _call(before: str, syntax: str = "php") -> tuple[str, bool] | None:
+    calls = _TWIG_CALLS if syntax == "twig" else _PHP_CALLS
+    return next(((kind, sure) for kind, sure, rx in calls if rx.search(before)), None)
 
 
 def _php(line: str, col: int) -> Ref | None:
@@ -112,6 +118,14 @@ def _php(line: str, col: int) -> Ref | None:
     return None
 
 
+def _twig(line: str, col: int) -> Ref | None:
+    m = _string_at(line, col)
+    call = _call(line[: m.start()], "twig") if m is not None and m.group(3) else None
+    if m is None or call is None or not re.fullmatch(_NAME[call[0]] + "(?<=.)", m.group(2)):
+        return None
+    return Ref(call[0], m.group(2), m.start(2), m.end(2), call[1])
+
+
 def _dotenv(line: str, col: int) -> Ref | None:
     if line.lstrip().startswith("#"):
         return None
@@ -122,7 +136,7 @@ def _dotenv(line: str, col: int) -> Ref | None:
     return Ref("env", m.group(1), m.start(1), m.end(1)) if m is not None else None
 
 
-_READERS = {"yaml": _yaml, "php": _php, "dotenv": _dotenv}
+_READERS = {"yaml": _yaml, "php": _php, "twig": _twig, "dotenv": _dotenv}
 SYNTAXES = tuple(_READERS)
 
 
@@ -148,7 +162,7 @@ def completion_at(syntax: str, line: str, col: int) -> Ref | None:
     a = max(0, col - WINDOW)
     before, rest = line[a:col], line[col : col + WINDOW]
     quoted = None
-    if syntax == "php":
+    if syntax in ("php", "twig"):
         quoted = _string_at(line[a : col + WINDOW], col - a)
         if quoted is None:
             return None
@@ -162,11 +176,11 @@ def completion_at(syntax: str, line: str, col: int) -> Ref | None:
 
     if quoted is not None:
         outside = line[a : col + WINDOW][: quoted.start()]
-        call = _call(outside)
+        call = _call(outside, syntax)
         if call is not None:
             typed = before.rsplit(":", 1)[-1] if call[0] == "env" else before
             return ref(call[0], typed) if re.fullmatch(_NAME[call[0]], typed) else None
-        if not re.search(r"\bAutowire\s*\(", outside):
+        if syntax == "twig" or not re.search(r"\bAutowire\s*\(", outside):
             return None  # a "%" or "@" of any other string (printf, a mail address)
     if m := _OPEN_ENV.search(before):
         return ref("env", m.group(1))
