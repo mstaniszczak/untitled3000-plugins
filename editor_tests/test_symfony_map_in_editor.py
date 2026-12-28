@@ -125,9 +125,12 @@ def test_f12_on_a_route_name_in_php_and_twig(frame: tuple[Any, Path]) -> None:
     controller = root / "src/Controller/BlogController.php"
     view = open_file(editor, controller)
     f12(editor, view, "'blog_index'")
-    assert pump(lambda: arrived(editor, controller), timeout=TIMEOUT)
-    v = editor.active_view()
-    assert v.LineFromPosition(v.GetCurrentPos()) == 13  # public function index
+
+    def on_index() -> bool:  # the target is in the same tab: wait for the caret, not the tab
+        v = editor.active_view()
+        return arrived(editor, controller) and v.LineFromPosition(v.GetCurrentPos()) == 13
+
+    assert pump(on_index, timeout=TIMEOUT)  # public function index
     twig = open_file(editor, root / "templates/blog/index.html.twig")
     f12(editor, twig, "blog_show")
     assert pump(lambda: arrived(editor, controller) and editor.active_view() is not twig, TIMEOUT)
