@@ -6,6 +6,22 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The **service container**: go to definition, hover and completion for service ids and parameters
+  in `config/*.yaml`, PHP strings and `parameter('...')` in Twig (a function applications add
+  themselves), and for class names in YAML (also in `vendor/`); the command
+  *Symfony: Go to Service…*.
+- **Autowiring**: hovering an injected `$variable` (or `$this->variable`) tells which service
+  Symfony passes and why; *Symfony: Show Autowiring…* lists it for the whole class. Read from
+  the source (YAML, `resource` / `exclude`, `bind`, `#[Autowire]`, `#[Target]`, `#[AsAlias]`,
+  `#[AsDecorator]`, the only implementation of an interface); in a trusted folder these two
+  commands ask `bin/console debug:container`, which also knows the bundles' services.
+- **Environment variables**: go to the `.env` files that set one, hover (secrets, values of
+  `*.local` files and passwords in URLs are not shown), completion, and *Symfony: Uses of an
+  Environment Variable…*.
+- The plugin also wakes on YAML and `.env` files.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed

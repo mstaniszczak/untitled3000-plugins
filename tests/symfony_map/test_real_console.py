@@ -13,6 +13,7 @@ import pytest
 
 from symfony_map import console, scan
 
+from .container_check import compare
 from .fakes_sf import listing
 
 PHP = os.environ.get("PHP_XDEBUG_PHP", "")
@@ -51,6 +52,13 @@ def test_routes_from_the_console_match_the_static_reading(demo: Path) -> None:
     # what only the console knows: routes of bundles (profiler, wdt, ...), all with a name
     # that starts with "_" or a controller that is not in the project's own files
     assert all(n.startswith("_") or not live[n].file for n in extra), extra
+
+
+def test_the_source_wires_constructors_as_the_compiled_container_does(demo: Path) -> None:
+    report = compare(demo, PHP)
+    assert report.checked and report.wrong == []
+    # what the source does not know, it says so: services of bundles, never the project's
+    assert not [line for line in report.unknown if "Symfony: 'App" in line]
 
 
 def test_console_commands_are_listed(demo: Path) -> None:

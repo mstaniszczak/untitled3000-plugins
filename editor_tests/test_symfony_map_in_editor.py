@@ -125,9 +125,12 @@ def test_f12_on_a_route_name_in_php_and_twig(frame: tuple[Any, Path]) -> None:
     controller = root / "src/Controller/BlogController.php"
     view = open_file(editor, controller)
     f12(editor, view, "'blog_index'")
-    assert pump(lambda: arrived(editor, controller), timeout=TIMEOUT)
-    v = editor.active_view()
-    assert v.LineFromPosition(v.GetCurrentPos()) == 13  # public function index
+
+    def on_index() -> bool:  # the target is in the same tab: wait for the caret, not the tab
+        v = editor.active_view()
+        return arrived(editor, controller) and v.LineFromPosition(v.GetCurrentPos()) == 13
+
+    assert pump(on_index, timeout=TIMEOUT)  # public function index
     twig = open_file(editor, root / "templates/blog/index.html.twig")
     f12(editor, twig, "blog_show")
     assert pump(lambda: arrived(editor, controller) and editor.active_view() is not twig, TIMEOUT)
@@ -240,3 +243,65 @@ def test_without_the_php_pack_commands_and_html_still_work(
         host.shutdown()
         for mod in [m for m in sys.modules if m.startswith("u3k_plugins")]:
             del sys.modules[mod]
+
+
+def test_services_autowiring_and_env_variables(frame: tuple[Any, Path]) -> None:
+    editor, root = frame
+    (root / "config/services.yaml").write_text(
+        "services:\n    _defaults:\n        autowire: true\n    App\\:\n"
+        "        resource: '../src/'\n    app.clock:\n        class: App\\Clock\n"
+        "        arguments: ['%env(ZONE)%']\n    app.other: '@app.clock'\n",
+        encoding="utf-8",
+    )
+    (root / ".env").write_text("ZONE=UTC\n", encoding="utf-8")
+    clock = root / "src/Clock.php"
+    clock.write_text("<?php\nnamespace App;\n\nclass Clock\n{\n}\n", encoding="utf-8")
+    user = root / "src/Watch.php"
+    user.write_text(
+        "<?php\nnamespace App;\n\nclass Watch\n{\n"
+        "    public function __construct(private Clock $clock)\n    {\n    }\n}\n",
+        encoding="utf-8",
+    )
+    editor.app.trust.store.untrust(root.parent)  # the source reading only
+    yaml = open_file(editor, root / "config/services.yaml")
+    assert pump(lambda: MODULE in sys.modules, timeout=TIMEOUT)  # YAML wakes the plugin
+    f12(editor, yaml, "ZONE")
+    assert pump(lambda: arrived(editor, root / ".env"), timeout=TIMEOUT)
+    f12(editor, yaml, "App\\Clock", at=6)
+    assert pump(lambda: arrived(editor, clock), timeout=TIMEOUT)
+    offered: list[Any] = []
+    window_type = type(plugin().ctx.window)
+    real_panel = window_type.quick_panel
+    window_type.quick_panel = lambda self, items, pick, **kw: offered.append((items, pick))
+    try:
+        open_file(editor, user)
+        assert editor.run_command("symfony_map.show_autowiring")
+        assert pump(lambda: bool(offered), timeout=TIMEOUT)
+        ((row,), pick) = offered[0]
+        assert row.text == "$clock  →  App\\Clock"
+        pick(row)
+        assert pump(lambda: arrived(editor, clock), timeout=TIMEOUT)
+    finally:
+        window_type.quick_panel = real_panel
+
+
+def test_a_parameter_in_twig_and_php(frame: tuple[Any, Path]) -> None:
+    editor, root = frame
+    defaults = root / "config/modules_defaults.yaml"  # loaded by the project's own Kernel.php
+    defaults.write_text("parameters:\n    app_popup: 1800\n", encoding="utf-8")
+    page = root / "templates/popup.html.twig"
+    page.write_text(
+        "<script>\n    {% set popup = parameter('app_popup') %}\n</script>\n", encoding="utf-8"
+    )
+    user = root / "src/Popup.php"
+    user.write_text(
+        "<?php\nnamespace App;\n\nclass Popup\n{\n    public function time(): int\n    {\n"
+        "        return $this->container->getParameter('app_popup');\n    }\n}\n",
+        encoding="utf-8",
+    )
+    editor.app.trust.store.untrust(root.parent)  # the source reading only
+    for path in (page, user):
+        view = open_file(editor, path)
+        assert pump(lambda: MODULE in sys.modules, timeout=TIMEOUT)
+        f12(editor, view, "'app_popup'")
+        assert pump(lambda: arrived(editor, defaults), timeout=TIMEOUT)

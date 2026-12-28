@@ -122,6 +122,7 @@ class SfContext(FakeContext):
         self.hovers: list[Callable[..., Any]] = []
         self.completions: list[Callable[..., Any]] = []
         self.provider_args: dict[str, dict[str, Any]] = {}
+        self.syntaxes: dict[str, list[list[str]]] = {}  # per kind, as registered
         self.trees: dict[str, FakeTree] = {}
         self.executed: list[tuple[str, Any]] = []
 
@@ -136,6 +137,7 @@ class SfContext(FakeContext):
         key = "fallback" if kwargs.get("fallback") else "definition"
         (self.fallbacks if key == "fallback" else self.definitions).append(fn)
         self.provider_args[key] = kwargs
+        self.syntaxes.setdefault(key, []).append(kwargs["syntaxes"])
         return api.Disposable()
 
     def project_files(self, root: Path | None = None) -> Any:
@@ -151,11 +153,13 @@ class SfContext(FakeContext):
 
     def hover_provider(self, fn: Any, **kwargs: Any) -> api.Disposable:
         self.hovers.append(fn)
+        self.syntaxes.setdefault("hover", []).append(kwargs["syntaxes"])
         return api.Disposable()
 
     def completion_provider(self, fn: Any, **kwargs: Any) -> api.Disposable:
         self.completions.append(fn)
         self.provider_args["completion"] = kwargs
+        self.syntaxes.setdefault("completion", []).append(kwargs["syntaxes"])
         return api.Disposable()
 
     def tree_view(self, view_id: str, **kwargs: Any) -> api.TreeView:

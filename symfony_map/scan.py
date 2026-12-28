@@ -21,7 +21,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import php
+from .classes import qualify
 from .index import Budget, inside
+from .yamlish import strip_comment
 
 SKIP_DIRS = frozenset({"vendor", "var", "node_modules", "public", ".git", "migrations"})
 MAX_COMPOSER_BYTES = 1_000_000
@@ -380,20 +382,6 @@ def routes_in(text: str, file: str = "") -> list[Route]:
     return out
 
 
-def _strip_comment(line: str) -> str:
-    """``line`` without a ``# comment`` (a ``#`` inside quotes, or not after a space, is text)."""
-    quote = ""
-    for i, ch in enumerate(line):
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
-            return line[:i]
-    return line
-
-
 def _unquote(value: str) -> str:
     value = value.strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
@@ -436,7 +424,7 @@ def yaml_routes(text: str) -> list[tuple[str, str, str, tuple[str, ...]]]:
 
     child_indent = 0
     for raw in text.splitlines()[:MAX_YAML_LINES]:
-        line = _strip_comment(raw).rstrip()
+        line = strip_comment(raw).rstrip()
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip())
@@ -467,6 +455,12 @@ def locate(controller: str, psr4: Psr4, root: Path | None = None) -> tuple[str, 
         return "", 0
     line = php.method_line(read_text(path, root), method or "__invoke")
     return str(path), line or 0
+
+
+def locate_method(path: Path, method: str, root: Path, fallback: int) -> int:
+    """0-based line of ``function method(`` in the file (``fallback`` when it has none)."""
+    line = php.method_line(read_text(path, root), method)
+    return fallback if line is None else line
 
 
 def read_routes(
@@ -596,16 +590,6 @@ def _column_type(attr: php.Attribute, declared: str) -> str:
     return _PHP_TYPES.get(base, base or "string")
 
 
-def _qualify(name: str, namespace: str, uses: dict[str, str]) -> str:
-    """The full name of the class ``name`` as written in a file of ``namespace``."""
-    if name.startswith("\\"):
-        return name[1:]
-    head, _, rest = name.partition("\\")
-    if head in uses:
-        return f"{uses[head]}\\{rest}" if rest else uses[head]
-    return f"{namespace}\\{name}" if namespace else name
-
-
 def entities_in(text: str, file: str = "") -> list[Entity]:
     if "Entity" not in text or "#[" not in text:
         return []
@@ -667,7 +651,7 @@ def entities_in(text: str, file: str = "") -> list[Entity]:
                 prop,
                 short,
                 owning,
-                _qualify(written, namespace, uses),
+                qualify(written, namespace, uses),
                 kind in ("ManyToOne", "OneToOne")
                 and owning
                 and "joined_not_null" not in marks.get(key, ()),

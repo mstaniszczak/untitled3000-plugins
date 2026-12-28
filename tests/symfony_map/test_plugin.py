@@ -41,15 +41,19 @@ def view_of(project: Path, rel: str) -> FakeView:
 
 def test_providers_are_for_php_and_twig(project: Path) -> None:
     ctx, _window, _sf = start(project)
-    assert ctx.provider_args["definition"]["syntaxes"] == ["php", "twig"]
+    assert ctx.syntaxes["definition"] == [["php", "twig"], ["yaml", "php", "twig", "dotenv"]]
+    assert ctx.syntaxes["hover"] == [["php", "twig"], ["yaml", "php", "twig", "dotenv"]]
+    assert ctx.syntaxes["completion"] == [["php", "twig"], ["yaml", "php", "twig"]]
     assert ctx.provider_args["fallback"] == {
         "syntaxes": ["php", "twig", "html"],
         "timeout": plugin.PROVIDER_TIMEOUT,
         "fallback": True,
     }
-    assert ctx.provider_args["completion"]["trigger_characters"] == ["'", '"', "/"]
     assert set(ctx.commands.registered) == {
         "symfony_map.go_to_route",
+        "symfony_map.go_to_service",
+        "symfony_map.show_autowiring",
+        "symfony_map.uses_of_env_variable",
         "symfony_map.toggle_routes_pane",
         "symfony_map.uses_of_template",
         "symfony_map.show_entity_diagram",

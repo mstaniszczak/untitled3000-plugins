@@ -30,7 +30,9 @@ from typing import Any
 
 from untitled3000 import api
 
-from . import console, diagrams, index, lookup, scan, twig
+from . import console, diagrams, index, lookup, scan, services, twig
+from .container import ContainerFeature
+from .index import bounded
 from .refs import completion_at, ref_at
 
 NAME = "symfony_map"
@@ -40,7 +42,6 @@ SYNTAXES = ("php", "twig")
 DEFINITION_SYNTAXES = lookup.SYNTAXES  # also Stimulus attributes in plain HTML
 WATCHED_SUFFIXES = (".php", ".twig", ".yaml", ".yml")
 PROVIDER_TIMEOUT = 6.0
-STATIC_DEADLINE = 30.0  # the static reading of the whole project stops after this
 LOOKUP_DEADLINE = 4.5  # the search stops at the next file once this has passed
 LINE_WINDOW = 1000
 MAX_TAB_CHARS = 1_000_000  # a larger tab is not searched
@@ -68,6 +69,9 @@ class Project:
     commands: list[scan.Command] | None = None
     commands_stale: bool = False
     templates: dict[str, str] | None = None
+    container: services.Container | None = None  # what the source says
+    live: services.Live | None = None  # what the console said (a command of the user)
+    live_stale: bool = False
     paths: tuple[str, ...] = ()  # the editor's file list as of the last snapshot
     version: int = -1
     ready: bool = True
@@ -84,7 +88,8 @@ class Project:
         self.generation += 1
         self.routes_stale = self.routes is not None
         self.commands_stale = self.commands is not None
-        self.static_routes = self.templates = self.psr4 = None
+        self.live_stale = self.live is not None
+        self.static_routes = self.templates = self.psr4 = self.container = None
         self.told = False
         index.forget(str(self.root))
 
@@ -93,17 +98,6 @@ class Project:
             return Path(path).relative_to(self.root).as_posix()
         except ValueError:
             return path
-
-
-async def bounded[T](fn: Callable[..., T], *args: Any) -> T:
-    """``fn(*args, budget)`` in a worker thread: the budget has a deadline and is cancelled
-    when this coroutine is (the editor stopped waiting), so the reading stops at the next
-    file instead of running on."""
-    budget = index.Budget(time.monotonic() + STATIC_DEADLINE, threading.Event())
-    try:
-        return await asyncio.to_thread(fn, *args, budget)
-    finally:
-        budget.cancel.set()
 
 
 class RoutesTree(api.TreeDataProvider):
@@ -183,6 +177,7 @@ class SymfonyMap:
         ctx.completion_provider(
             self.complete, syntaxes=list(SYNTAXES), trigger_characters=["'", '"', "/"], timeout=4.0
         )
+        ContainerFeature(self).activate()
         self.tree = ctx.tree_view(ROUTES_VIEW, provider=RoutesTree(self), show_filter=True)
         ctx.events.on("file_saved", self.on_saved)
         ctx.events.on("settings_changed", self.on_settings_changed)
