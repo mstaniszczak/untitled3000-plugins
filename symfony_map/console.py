@@ -282,3 +282,11 @@ def parse_commands(text: str) -> list[Command]:
         and not c.get("hidden")
     ]
     return sorted(out, key=lambda c: c.name)
+
+
+def container_json(text: str) -> Any:
+    """``debug:container --format=json``: ``{definitions: {id: ...}, aliases: {id: ...}}``."""
+    data = _json(text, "debug:container")
+    if not isinstance(data, dict) or not isinstance(data.get("definitions"), dict):
+        raise ConsoleError("debug:container: no services in the answer")
+    return data

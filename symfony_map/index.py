@@ -16,6 +16,7 @@ plain strings and paths, thread-safe: the lookups run in a worker thread.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import stat
@@ -24,6 +25,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 MAX_FILE_BYTES = 1_000_000  # larger files (bundles, dumps) are not read
 MAX_CACHED_CHARS = 24_000_000  # file texts kept per project; the least recently read go first
@@ -32,6 +34,7 @@ MAX_ROOTS = 4  # projects whose files are kept
 #: folders of the editor's list that are never searched (it may list them when the project
 #: does not ignore them); ``vendor`` is reached by the exact paths a lookup names
 PRUNE_DIRS = frozenset({".git", "node_modules", "vendor", "var", "__pycache__", ".idea"})
+STATIC_DEADLINE = 30.0  # the reading of a whole project stops after this
 IDLE_SECONDS = 120.0  # what is kept of a project nobody asked about for this long is freed
 
 
@@ -52,6 +55,17 @@ class Budget:
     def check(self) -> None:
         if self.cancel.is_set() or time.monotonic() > self.deadline:
             raise Cancelled
+
+
+async def bounded[T](fn: Callable[..., T], *args: Any) -> T:
+    """``fn(*args, budget)`` in a worker thread: the budget has a deadline and is cancelled
+    when this coroutine is (the editor stopped waiting), so the reading stops at the next
+    file instead of running on."""
+    budget = Budget(time.monotonic() + STATIC_DEADLINE, threading.Event())
+    try:
+        return await asyncio.to_thread(fn, *args, budget)
+    finally:
+        budget.cancel.set()
 
 
 def path_key(path: str) -> str:

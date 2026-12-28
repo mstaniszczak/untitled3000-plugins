@@ -2,14 +2,16 @@
   "name": "symfony_map",
   "display_name": "Symfony Map",
   "version": "0.2.0",
-  "description": "A map of a Symfony project, for what is Symfony's own: go to definition for route names, bundle templates, Twig functions and filters of the project, translation keys and Stimulus controllers, hover and completion for route and template names, a Routes pane, console commands, the controllers that render a template, a diagram of the Doctrine entities. Reads the source; in a trusted folder it also asks the project's bin/console. Needs editor 0.10.1.",
+  "description": "A map of a Symfony project, for what is Symfony's own: go to definition for route names, bundle templates, Twig functions and filters of the project, translation keys, Stimulus controllers, services, parameters and environment variables, hover and completion for their names, what autowiring injects, a Routes pane, console commands, the controllers that render a template, a diagram of the Doctrine entities. Reads the source; in a trusted folder it also asks the project's bin/console. Needs editor 0.10.1.",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.1",
   "activation": [
     "on_syntax:php",
     "on_syntax:twig",
-    "on_syntax:html"
+    "on_syntax:html",
+    "on_syntax:yaml",
+    "on_syntax:dotenv"
   ],
   "contributes": {
     "commands": [
@@ -17,6 +19,21 @@
         "id": "symfony_map.go_to_route",
         "title": "Symfony: Go to Route…",
         "description": "Pick a route by its name or path and open its controller action."
+      },
+      {
+        "id": "symfony_map.go_to_service",
+        "title": "Symfony: Go to Service…",
+        "description": "Pick a service of the container by its id or class and open its class. In a trusted folder the project's bin/console is asked (debug:container): complete, including the services of bundles."
+      },
+      {
+        "id": "symfony_map.show_autowiring",
+        "title": "Symfony: Show Autowiring…",
+        "description": "List what Symfony injects into the class at the caret: the constructor, #[Required] methods and a controller's actions, each with the service, parameter or variable it gets and why. Opens the one you pick."
+      },
+      {
+        "id": "symfony_map.uses_of_env_variable",
+        "title": "Symfony: Uses of an Environment Variable…",
+        "description": "List where the variable at the caret (or the one you pick) is read: configuration, PHP code, compose files."
       },
       {
         "id": "symfony_map.toggle_routes_pane",
@@ -55,7 +72,7 @@
     "settings": {
       "live": {
         "default": true,
-        "description": "In a trusted folder, ask the project's bin/console for routes and commands (debug:router, list): complete, including bundles and imported routes. Off, or in a folder that is not trusted: only what the source says (#[Route] attributes, config/routes*.yaml, #[AsCommand])"
+        "description": "In a trusted folder, ask the project's bin/console for routes, services and commands (debug:router, debug:container, list): complete, including bundles and imported routes. Off, or in a folder that is not trusted: only what the source says (#[Route] attributes, config/routes*.yaml, #[AsCommand])"
       },
       "php": {
         "scope": "machine",

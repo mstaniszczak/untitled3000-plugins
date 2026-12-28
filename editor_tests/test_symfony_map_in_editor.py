@@ -240,3 +240,43 @@ def test_without_the_php_pack_commands_and_html_still_work(
         host.shutdown()
         for mod in [m for m in sys.modules if m.startswith("u3k_plugins")]:
             del sys.modules[mod]
+
+
+def test_services_autowiring_and_env_variables(frame: tuple[Any, Path]) -> None:
+    editor, root = frame
+    (root / "config/services.yaml").write_text(
+        "services:\n    _defaults:\n        autowire: true\n    App\\:\n"
+        "        resource: '../src/'\n    app.clock:\n        class: App\\Clock\n"
+        "        arguments: ['%env(ZONE)%']\n    app.other: '@app.clock'\n",
+        encoding="utf-8",
+    )
+    (root / ".env").write_text("ZONE=UTC\n", encoding="utf-8")
+    clock = root / "src/Clock.php"
+    clock.write_text("<?php\nnamespace App;\n\nclass Clock\n{\n}\n", encoding="utf-8")
+    user = root / "src/Watch.php"
+    user.write_text(
+        "<?php\nnamespace App;\n\nclass Watch\n{\n"
+        "    public function __construct(private Clock $clock)\n    {\n    }\n}\n",
+        encoding="utf-8",
+    )
+    editor.app.trust.store.untrust(root.parent)  # the source reading only
+    yaml = open_file(editor, root / "config/services.yaml")
+    assert pump(lambda: MODULE in sys.modules, timeout=TIMEOUT)  # YAML wakes the plugin
+    f12(editor, yaml, "ZONE")
+    assert pump(lambda: arrived(editor, root / ".env"), timeout=TIMEOUT)
+    f12(editor, yaml, "App\\Clock", at=6)
+    assert pump(lambda: arrived(editor, clock), timeout=TIMEOUT)
+    offered: list[Any] = []
+    window_type = type(plugin().ctx.window)
+    real_panel = window_type.quick_panel
+    window_type.quick_panel = lambda self, items, pick, **kw: offered.append((items, pick))
+    try:
+        open_file(editor, user)
+        assert editor.run_command("symfony_map.show_autowiring")
+        assert pump(lambda: bool(offered), timeout=TIMEOUT)
+        ((row,), pick) = offered[0]
+        assert row.text == "$clock  →  App\\Clock"
+        pick(row)
+        assert pump(lambda: arrived(editor, clock), timeout=TIMEOUT)
+    finally:
+        window_type.quick_panel = real_panel

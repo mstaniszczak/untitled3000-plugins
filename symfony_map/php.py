@@ -173,7 +173,7 @@ def split_top(text: str, sep: str = ",") -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _arguments(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
+def arguments(text: str) -> tuple[tuple[str, ...], dict[str, str]]:
     args: list[str] = []
     named: dict[str, str] = {}
     for part in split_top(text):
@@ -229,7 +229,7 @@ def attributes(text: str) -> Iterator[Attribute]:
             rest = part[m.end() :].strip()
             if rest and not (rest.startswith("(") and rest.endswith(")")):
                 continue
-            args, named = _arguments(rest[1:-1] if rest else "")
+            args, named = arguments(rest[1:-1] if rest else "")
             yield Attribute(m.group(1), args, named, start, target)
         pos = end + 1
 

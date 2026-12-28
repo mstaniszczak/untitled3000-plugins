@@ -4,7 +4,8 @@ A map of a **Symfony** project inside [Untitled 3000](https://github.com/mstanis
 for what is Symfony's own: go to definition (F12 or Ctrl+click when the editor setting `editor.ctrl_click` is `definition` (editor 0.10.2+)) for route names, bundle templates,
 the project's Twig functions and filters, translation keys and Stimulus controllers; hover and
 completion for route and template names; a pane with every route; the uses of a template; the
-project's console commands; a diagram of its Doctrine entities. Based on
+project's console commands; a diagram of its Doctrine entities; the services of the container,
+what autowiring injects and the environment variables of the `.env` files. Based on
 untitled3000-plugins#19 by bstaniszczak.
 
 Needs **Untitled 3000 0.10.1** (plugin API 1.9: the editor's own file list and fallback
@@ -25,7 +26,8 @@ that has a `bin/console`, a `symfony.lock` or `symfony/framework-bundle` in its
 
 ## One source for each answer
 
-* **Route names** (`path('blog_show')`): nobody else knows them, so this plugin answers.
+* **Route names** (`path('blog_show')`), **service ids, parameters and environment variables**:
+  nobody else knows them, so this plugin answers.
 * **Everything else in go to definition** (templates, Twig functions and filters, message
   keys, Stimulus) is a *fallback* provider: it is asked only when the language server and the
   other providers (the `php` pack's own search) found nothing, so there is never a second
@@ -41,6 +43,7 @@ that has a `bin/console`, a `symfony.lock` or `symfony/framework-bundle` in its
 |---|---|---|
 | routes, console commands | from `bin/console` when you open the Routes pane, *Go to Route* or *Run Console Command* (complete: bundles, imports, prefixes); the source until then | from the source only (`#[Route]`, `config/routes*.yaml`, `#[AsCommand]`) |
 | go to definition, hover, completion | from the source | from the source |
+| services, autowiring | from `bin/console` when you run *Go to Service* or *Show Autowiring* (complete: bundles, compiler passes); the source until then | from the source only (`config/services*.yaml`, attributes) |
 | *Run Console Command* | runs `php bin/console <command>` | says the folder is not trusted and runs nothing |
 | entity diagram, uses of a template | from the source | from the source |
 
@@ -140,18 +143,52 @@ In `path('blog_show')`, `url(...)`, `$this->generateUrl(...)`, `$this->redirectT
 | `asset('images/logo.png')` | the file in `public/` or `assets/` |
 | `data-controller="hello"`, `data-action="click->hello#greet"`, `data-hello-target="name"`, `stimulus_controller('hello')` | the Stimulus controller in `assets/controllers`, its method, its `static targets` (also in plain HTML files) |
 
+### Services, parameters and environment variables
+
+In the YAML files below `config/`, in PHP strings and in `.env` files:
+
+| On | Go to definition opens |
+|---|---|
+| `'@app.mailer'`, `alias: app.mailer`, `#[Autowire(service: 'app.mailer')]`, `->get('app.mailer')` | the service's class, and its declaration in `config/` (a list when there are both) |
+| `App\Pay\Gateway` in YAML (a key, `class:`, a factory's `Class::method`) | the class or method, also in `vendor/` |
+| `'%app.currency%'`, `getParameter('app.currency')`, `#[Autowire(param: 'app.currency')]` | the line of `parameters:` that sets it |
+| `'%env(resolve:MAILER_DSN)%'`, `#[Autowire(env: 'X')]`, `$_ENV['X']`, `getenv('X')`, `${X}` in `.env` | the assignment in every `.env` file that has it, in the order Symfony reads them |
+| the name in an assignment of a `.env` file | where the variable is used |
+
+* **Hover** tells a service's class, tags and declaration, a parameter's value, and which `.env`
+  files set a variable. The value of a variable is **not shown** when it comes from a `*.local`
+  file or its name looks like a secret (`..._KEY`, `SECRET`, `TOKEN`, `PASS...`); the password in
+  a URL is blanked.
+* **Hover on an injected variable** (`$gateway` in a constructor, `$this->gateway` in the class, a
+  controller action's argument) tells which service Symfony passes and why: *alias of the type*,
+  *alias named $backupGateway*, *the only implementation*, *bind*, `#[Autowire]`, `#[Target]`, a
+  decorator.
+* **Completion**: service ids after `@` and in `#[Autowire(service: '...')]`, parameters and
+  `env(...)` after `%`, variable names in `%env(...)%` and `#[Autowire(env: '...')]`.
+
+The source reading knows `config/services*.yaml`, `config/services/` and `config/packages/` (with
+`when@dev`; what only another environment has never wins), `resource` folders with `exclude`,
+`bind`, `#[AsAlias]`, `#[AsDecorator]`, `#[Exclude]` and interfaces with one implementation. For
+the services of bundles run *Go to Service* or *Show Autowiring* once in a trusted folder: the
+console's answer is kept, and after a save it still tells the bundles' services while the
+project's own are read from the source again.
+
 ### Commands
 
 | Command | Does |
 |---|---|
 | **Symfony: Go to Route** | pick a route by name or path, open its action |
+| **Symfony: Go to Service** | pick a service by its id or class, open its class (the project's own first) |
+| **Symfony: Show Autowiring** | everything Symfony injects into the class at the caret - constructor, `#[Required]` methods, a controller's actions - with the service, parameter or variable and the reason; the parameter at the caret comes first, Enter opens the service's class |
+| **Symfony: Uses of an Environment Variable** | where the variable at the caret (or a picked one) is read: `config/`, PHP code, compose files |
 | **Symfony: Toggle Routes Pane** | the *Symfony Routes* pane (it follows the editor's theme; the project's routes first, the framework's `_...` last; the command asks the console in a trusted folder): every route with methods and path; type to filter, Enter or a double click opens the action |
 | **Symfony: Uses of This Template** | where the tab's template (or the template name at the caret) is rendered by a controller, or extended / included by another template |
 | **Symfony: Show Entity Diagram** | the Doctrine entities as an ER diagram (Mermaid) in a Markdown tab with its preview: columns, primary keys, associations - each association once, from its owning side. No database is contacted |
 | **Symfony: Run Console Command** | pick a console command, run `php bin/console <command> --no-interaction` in the project folder, show its output in a new tab. Trusted folders only; commands that need arguments or ask questions are better run in the terminal |
 | **Symfony: Refresh** | read the project again |
 
-The command ids are `symfony_map.go_to_route`, `symfony_map.toggle_routes_pane`,
+The command ids are `symfony_map.go_to_route`, `symfony_map.go_to_service`,
+`symfony_map.show_autowiring`, `symfony_map.uses_of_env_variable`, `symfony_map.toggle_routes_pane`,
 `symfony_map.uses_of_template`, `symfony_map.show_entity_diagram`,
 `symfony_map.run_console_command` and `symfony_map.refresh`. None has a key binding; add your
 own in the key bindings file, e.g.
@@ -175,8 +212,11 @@ Write them as `"symfony_map": {"live": false}` in `settings.jsonc`, or per proje
 
 * Routes in annotations (`@Route` docblocks), in XML or built in PHP are only seen by the
   live reading.
-* Twig extensions and bundle code in `vendor/` are not searched; blocks, macros, PHP classes
-  and services are the language servers' (`twiggy`, `intelephense`).
+* Services configured in PHP or XML files (`config/services.php`), by a bundle or by a compiler
+  pass are only seen by the live reading. Imports (`imports:`) of files outside the places above
+  are not followed.
+* Twig extensions and bundle code in `vendor/` are not searched; blocks, macros and PHP classes
+  are the language servers' (`twiggy`, `intelephense`).
 * The entity diagram reads attributes only - not XML / YAML mappings, not embeddables'
   columns inside their owner.
 * A go-to-definition search stops after 4.5 s and then answers with nothing (never with a
