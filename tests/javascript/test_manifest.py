@@ -28,6 +28,15 @@ def test_editor_accepts_the_plugin_folder() -> None:
     assert all(s.description for s in m.settings)
 
 
+def test_every_setting_is_in_the_readme() -> None:
+    data = json.loads((FOLDER / "plugin.json").read_text(encoding="utf-8"))
+    readme = (FOLDER / "README.md").read_text(encoding="utf-8")
+    settings = data["contributes"]["settings"]
+    assert [k for k in settings if f"javascript.{k}" not in readme] == []
+    machine = {k for k, s in settings.items() if s.get("scope") == "machine"}
+    assert machine == {"debug.node_executable", "eslint.extra_args", "eslint.tool_path"}
+
+
 def test_every_hook_exists() -> None:
     data = json.loads((FOLDER / "plugin.json").read_text(encoding="utf-8"))
     refs = [h for d in data["contributes"]["debuggers"] for h in d.get("hooks", {}).values()]

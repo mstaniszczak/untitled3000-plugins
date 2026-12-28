@@ -95,9 +95,10 @@ def test_the_server_is_on_for_every_folder_and_never_installed_for_you() -> None
     assert server.initialization_options is None
 
 
-def test_settings_are_documented_and_none_names_a_program() -> None:
+def test_only_the_settings_that_name_a_program_are_the_machines() -> None:
     settings = _data()["contributes"]["settings"]
-    assert all(s.get("scope", "project") == "project" for s in settings.values())
+    machine = {k for k, s in settings.items() if s.get("scope", "project") == "machine"}
+    assert machine == {"stylelint.extra_args", "stylelint.tool_path"}
     assert set(settings) == {
         "validate",
         "provide_formatter",
@@ -110,6 +111,11 @@ def test_settings_are_documented_and_none_names_a_program() -> None:
         "lint.id_selector",
         "lint.zero_units",
         "builtin_definitions",
+        "stylelint.on_open",
+        "stylelint.on_save",
+        "stylelint.timeout_s",
+        "stylelint.extra_args",
+        "stylelint.tool_path",
     }
 
 

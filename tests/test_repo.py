@@ -1,4 +1,4 @@
-"""Repository rules: the shared formatkit copies are in sync; no private files are tracked."""
+"""Repository rules: the copies of the shared packages are in sync; no private files are tracked."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ PRIVATE = [
 ]
 
 
-def test_formatkit_copies_match_the_shared_source() -> None:
+def test_copies_match_the_shared_packages() -> None:
     spec = importlib.util.spec_from_file_location(
         "sync_formatkit", REPO / "tools" / "sync_formatkit.py"
     )

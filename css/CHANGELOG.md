@@ -6,6 +6,15 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Stylelint's findings as problems: when a CSS, SCSS or Less file of a trusted folder is opened,
+  after each save, and by the commands *Stylelint: Check File*, *Stylelint: Check Project* and *Stylelint: Clear
+  Problems*, what the project's own `node_modules/stylelint` finds is shown as squiggles and rows of the
+  Problems pane, at the exact place, with the rule's name. One run at a time per project, a time limit, limits on
+  the output; quiet in a project without Stylelint or its configuration. Settings `css.stylelint.on_open`,
+  `.on_save`, `.timeout_s`, `.extra_args`, `.tool_path`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

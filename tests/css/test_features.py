@@ -51,6 +51,13 @@ class Ctx19(Ctx18):
         self.calls.append(("dispose", (fn,), {}))
 
 
+@pytest.fixture(autouse=True)
+def no_linter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stylelint is registered on every API (``tests/lintkit``): not what these tests are about."""
+    nothing = SimpleNamespace(activate=lambda: None)
+    monkeypatch.setattr(main, "Checker", lambda *_args: nothing)
+
+
 def test_nothing_is_registered_on_api_1_8(monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = Ctx18()
     monkeypatch.setattr(features, "_api", SimpleNamespace())  # 1.8: no OutlineItem either

@@ -2,7 +2,7 @@
   "name": "css",
   "display_name": "CSS, SCSS and Less",
   "version": "0.2.0",
-  "description": "SCSS and Less as languages (colours, comments, word characters) and the CSS language server for CSS, SCSS and Less: completion of properties and values, colours, problems, hover, go to definition, references, rename, formatting, and Prettier under Format File. With editor 0.10.1: the outline and go to definition of a stylesheet without a server.",
+  "description": "SCSS and Less as languages (colours, comments, word characters) and the CSS language server for CSS, SCSS and Less: completion of properties and values, colours, problems, hover, go to definition, references, rename, formatting, Prettier under Format File, and the problems the project's Stylelint finds. With editor 0.10.1: the outline and go to definition of a stylesheet without a server.",
   "author": "bstaniszczak",
   "entry": "main:activate",
   "min_editor_version": "0.10.0",
@@ -190,7 +190,47 @@
       "builtin_definitions": {
         "default": true,
         "description": "go to definition (F12, or Ctrl+click when the editor setting editor.ctrl_click is definition: editor 0.10.2+) without a language server, for CSS, SCSS and Less files: variables, mixins, functions, placeholders, custom properties, Less mixins and the files @use / @forward / @import / url() name; asked only when the language server found nothing. Needs editor 0.10.1 or newer; false switches it off"
+      },
+      "stylelint.on_open": {
+        "default": true,
+        "description": "check a file with the project's Stylelint when it is opened (a trusted folder whose node_modules has Stylelint)"
+      },
+      "stylelint.on_save": {
+        "default": true,
+        "description": "check a file with the project's Stylelint after each save (a trusted folder whose node_modules has Stylelint); one run at a time per project"
+      },
+      "stylelint.timeout_s": {
+        "default": 60,
+        "description": "seconds one Stylelint run may take; after that it and the processes it started are ended"
+      },
+      "stylelint.extra_args": {
+        "default": [],
+        "scope": "machine",
+        "description": "extra command-line arguments for Stylelint, a list, e.g. [\"--config\", \"tools/stylelint.config.mjs\"]"
+      },
+      "stylelint.tool_path": {
+        "default": "",
+        "scope": "machine",
+        "description": "the Stylelint to run instead of the project's copy in node_modules: a script (it runs with node; relative to the project), a program, or a list like [\"C:/node/node.exe\", \"node_modules/stylelint/bin/...\"]"
       }
-    }
+    },
+    "commands": [
+      {
+        "id": "css.stylelint_check_file",
+        "title": "Stylelint: Check File",
+        "when": "syntax == 'css' || syntax == 'scss' || syntax == 'less'",
+        "description": "Run the project's Stylelint for the active CSS, SCSS or Less file (the file on disk: save first) and show what it finds as problems (squiggles, the Problems pane). Only in a trusted folder."
+      },
+      {
+        "id": "css.stylelint_check_project",
+        "title": "Stylelint: Check Project",
+        "description": "Run the project's Stylelint for every CSS, SCSS or Less file its configuration does not leave out and show what it finds as problems. Only in a trusted folder."
+      },
+      {
+        "id": "css.stylelint_clear",
+        "title": "Stylelint: Clear Problems",
+        "description": "Remove Stylelint's problems from every file and stop a running check."
+      }
+    ]
   }
 }
