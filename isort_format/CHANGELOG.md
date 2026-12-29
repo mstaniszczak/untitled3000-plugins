@@ -6,6 +6,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Needs editor **0.11.0** (was 0.3.0): the plugin declares `"api": 2` and moves to the new
+  Plugin API spellings, so it no longer loads on older editors; use the previous release there.
+  Nothing else changes for users.
+
 ## [0.3.0] - 2026-12-02
 
 ### Security

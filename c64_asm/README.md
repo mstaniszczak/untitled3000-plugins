@@ -10,7 +10,8 @@ variables), **the 6502 code of your C next to it with the cycles of every C line
 **sprite editor**, a **charset editor**, a **PETSCII screen editor** and **.d64 disk
 images**.
 
-Needs Untitled 3000 **0.5.0** or later (plugin API 1.3).
+Needs Untitled 3000 **0.11.0** or later (the plugin declares `"api": 2`). On editors 0.5.0 to
+0.10.x use `c64_asm/v0.4.0`.
 
 ## Getting set up
 

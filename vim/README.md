@@ -11,7 +11,8 @@ remembers between sessions.
 Typing in insert mode stays the editor's own, so completion, auto-indent, brackets and
 multi-caret keep working.
 
-Needs Untitled 3000 **0.5.0** or later (plugin API 1.3). On 0.3.0 / 0.4.0 use `vim/v0.3.0`.
+Needs Untitled 3000 **0.11.0** or later (the plugin declares `"api": 2`). On editors 0.5.0 to 0.10.x use
+`vim/v0.5.1`, on 0.3.0 / 0.4.0 use `vim/v0.3.0`.
 
 **First steps**: after installing (see [Install](#install)), every tab starts in normal
 mode — a block caret and `NORMAL` in the status bar. Try `ciw`, `dd`, `p`, `/word`, `:w`;
