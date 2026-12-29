@@ -263,6 +263,8 @@ class FakeWindow(api.Window):
         self.statuses: list[str] = []
         self.errors: list[str] = []
         self._views: list[api.View] = []
+        self.open_error: BaseException | None = None  # set: open_file's Pending fails with it
+        self.open_calls: list[Path] = []
 
     @property
     def project_root(self) -> Path | None:
@@ -282,7 +284,12 @@ class FakeWindow(api.Window):
         column: int = 0,
         then: Callable[[api.View], None] | None = None,
     ) -> Any:  # the API's Pending[View]; the test windows that implement it return None
-        raise NotImplementedError
+        self.open_calls.append(Path(path))
+        if self.open_error is None:
+            raise NotImplementedError
+        pending: FakePending[api.View] = FakePending()
+        pending.fail(self.open_error)
+        return pending
 
     def new_file(
         self,

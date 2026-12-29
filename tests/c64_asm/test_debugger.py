@@ -640,3 +640,19 @@ def test_changes_while_starting_wait(tmp_path: Path, monkeypatch: pytest.MonkeyP
     names = [m for m, _ in ctx.dbg.calls]
     assert names[-2:] == ["breakpoints", "watchpoints"]
     assert ctx.dbg.calls[-1][1]["items"][0]["start"] == 0x0400
+
+
+def test_a_missing_source_is_reported_once_per_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, window, _, c64 = a_session(tmp_path, monkeypatch)
+    window.open_error = FileNotFoundError("gone.asm")
+    missing = tmp_path / "gone.asm"
+    c64.debugger.show_pc(missing, 3)
+    c64.debugger.show_pc(missing, 4)  # the next stop in the same file
+    warnings = [m for level, m in ctx.log.lines if level == "warning" and "gone.asm" in m]
+    assert len(warnings) == 1 and "cannot show" in warnings[0]
+    assert window.open_calls == [missing, missing]
+    c64.debugger.end()  # a new session reports it again
+    c64.debugger.show_pc(missing, 3)
+    assert len([m for level, m in ctx.log.lines if level == "warning" and "gone.asm" in m]) == 2
