@@ -121,7 +121,7 @@ class Formatter:
             disposable = hook(
                 self.will_save,
                 order=self.spec.order,
-                languages=["python"],
+                syntaxes=["python"],
                 timeout=SAVE_TIMEOUT_S,
             )
             if isinstance(disposable, api.Disposable):
