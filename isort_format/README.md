@@ -97,8 +97,7 @@ command.
 ## Sort on save
 
 Needs **Untitled 3000 0.11.0** or newer (the plugin declares `"api": 2`; save participants came
-with 0.3.0). It is **off by
-default**; switch it on in `settings.jsonc`:
+with 0.3.0). It is **off by default**; switch it on in `settings.jsonc`:
 
 ```jsonc
 "isort_format": { "on_save": true }
