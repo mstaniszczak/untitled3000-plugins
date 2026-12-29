@@ -5,7 +5,8 @@
   "description": "Sort the imports of Python files with the project's isort (its version and config), as one undo step that touches only the changed lines.",
   "author": "Marcin Staniszczak",
   "entry": "main:activate",
-  "min_editor_version": "0.3.0",
+  "api": 2,
+  "min_editor_version": "0.11.0",
   "activation": ["on_syntax:python"],
   "contributes": {
     "commands": [
