@@ -18,8 +18,8 @@ from conftest import pump
 from untitled3000 import api
 
 pytestmark = pytest.mark.skipif(
-    not hasattr(api.PluginContext, "diagnostics"),
-    reason="c64_asm needs plugin API 1.3 (editor 0.5.0)",
+    not hasattr(api, "PluginApiDeprecationWarning"),
+    reason='c64_asm declares "api": 2 and needs editor 0.11.0',
 )
 
 PLUGIN_SRC = Path(__file__).resolve().parent.parent / "c64_asm"
