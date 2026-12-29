@@ -281,7 +281,7 @@ class FakeWindow(api.Window):
         line: int | None = None,
         column: int = 0,
         then: Callable[[api.View], None] | None = None,
-    ) -> None:
+    ) -> Any:  # the API's Pending[View]; the test windows that implement it return None
         raise NotImplementedError
 
     def new_file(
@@ -821,11 +821,13 @@ class FakeContext(api.PluginContext):
         participant: api.SaveParticipant,
         *,
         order: int = 100,
+        syntaxes: Sequence[str] | None = None,
         languages: Sequence[str] | None = None,
         timeout: float | None = None,
     ) -> api.Disposable:
+        chosen = syntaxes if syntaxes is not None else languages
         entry = Participant(
-            self._name, participant, order, tuple(languages) if languages else None, timeout
+            self._name, participant, order, tuple(chosen) if chosen else None, timeout
         )
         chain = self.chain
         chain.participants.append(entry)

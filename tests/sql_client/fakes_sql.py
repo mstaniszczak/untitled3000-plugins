@@ -165,7 +165,9 @@ class FakeDialog(FakeSurface, api.WebDialog):
             raise RuntimeError("open")
         return self._result
 
-    def then(self, fn: Callable[[Any], None]) -> None:
+    def then(
+        self, fn: Callable[[Any], None], on_error: Callable[[BaseException], None] | None = None
+    ) -> None:
         if self._done:
             fn(self._result)
         else:
