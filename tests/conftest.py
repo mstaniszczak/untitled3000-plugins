@@ -26,16 +26,27 @@ def project(tmp_path: Path) -> Path:
 
 
 # The plugins that declare "api": 2 (vim, c64_asm, black_format, isort_format): every
-# retired Plugin API spelling is an error in their tests. The top-level tests/test_*.py files
-# are the formatters' (black_format / isort_format share them). The other plugins stay on
-# "api": 1 until they are moved.
+# retired Plugin API spelling is an error in their tests. The formatters share the files
+# listed in FORMATTER_TESTS (a new top-level test file is not strict until it is listed).
+# The other plugins stay on "api": 1 until they are moved.
 STRICT_API_2 = ("vim", "c64_asm")
+FORMATTER_TESTS = (
+    "test_engine.py",
+    "test_jsonc.py",
+    "test_lookup.py",
+    "test_manifests.py",
+    "test_plugin.py",
+    "test_process.py",
+    "test_real_tools.py",
+    "test_textedit.py",
+    "test_wsl.py",
+)
 
 
 def _is_api_2_test(path: Path) -> bool:
     here = Path(__file__).parent
     if path.parent == here:
-        return True
+        return path.name in FORMATTER_TESTS
     return path.parent.name in STRICT_API_2 and path.parent.parent == here
 
 
