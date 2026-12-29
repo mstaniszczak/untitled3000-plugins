@@ -950,7 +950,9 @@ class Debugger:
             view.activate()
             mark(view)
         else:
-            window.open_file(path, line=line - 1, then=mark)
+            window.open_file(path, line=line - 1).then(
+                mark, lambda err: self.ctx.log.warning(f"debugger: cannot show {path}: {err}")
+            )
 
     def clear_pc(self) -> None:
         window = self.ctx.window
