@@ -14,7 +14,7 @@ with tags `<plugin>/vX.Y.Z`.
 | Plugin | Folder | What it does | Author | Latest |
 |---|---|---|---|---|
 | **Black Formatter** | [`black_format`](black_format/README.md) | Formats Python files with the project's black, by command or **on save**: the buffer, one undo step, only changed lines; 0.4.0 needs editor 0.11.0 (0.3.0: 0.3.0) | [mstaniszczak](https://github.com/mstaniszczak) | `black_format/v0.4.0` |
-| **isort** | [`isort_format`](isort_format/README.md) | Sorts the imports of Python files with the project's isort, by command or **on save** (before black); 0.3.0 needs editor 0.3.0, the next release needs 0.11.0 | [mstaniszczak](https://github.com/mstaniszczak) | `isort_format/v0.3.0` |
+| **isort** | [`isort_format`](isort_format/README.md) | Sorts the imports of Python files with the project's isort, by command or **on save** (before black); 0.4.0 needs editor 0.11.0 (0.3.0: 0.3.0) | [mstaniszczak](https://github.com/mstaniszczak) | `isort_format/v0.4.0` |
 | **Vim** | [`vim`](vim/README.md) | Vim emulation: modes, motions, operators, text objects, registers, visual block, search, Ex commands, marks, macros, the system clipboard, surround / commentary, `:make` / `:grep` quickfix; 0.6.0 needs editor 0.11.0 (0.5.1: 0.5.0; on editor 0.3.0 / 0.4.0 use 0.3.0) | [pstankiewicz](https://github.com/pstankiewicz) | `vim/v0.6.0` |
 | **SQL Client** | [`sql_client`](sql_client/README.md) | PostgreSQL, MySQL / MariaDB and SQLite from `.sql` files and consoles: a Databases tree, completion of table and column names, results below the editor (paging, CSV), a connection toolbar, read-only connections, a confirmation before risky statements, project connections only in trusted folders; the next release needs editor 0.6.0 (0.2.x: 0.5.0, 0.1.0: 0.4.0) | [mstaniszczak](https://github.com/mstaniszczak) | `sql_client/v0.3.0` |
 | **Django Map** | [`django_map`](django_map/README.md) | A map of a Django project: go to definition / hover for URL and template names, a URLs pane, model and migration diagrams (Mermaid), views using a template; reads the project with its own Python and Django (also WSL / Docker), never the database unless asked, static mode as a fallback; needs editor 0.4.0 | [mstaniszczak](https://github.com/mstaniszczak) | `django_map/v0.2.0` |
@@ -61,7 +61,7 @@ repository URL plus the plugin's folder and tag:
 
 ```
 https://github.com/mstaniszczak/untitled3000-plugins path:black_format tag:black_format/v0.4.0
-https://github.com/mstaniszczak/untitled3000-plugins path:isort_format tag:isort_format/v0.3.0
+https://github.com/mstaniszczak/untitled3000-plugins path:isort_format tag:isort_format/v0.4.0
 https://github.com/mstaniszczak/untitled3000-plugins path:sql_client tag:sql_client/v0.3.0
 ```
 
