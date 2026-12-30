@@ -1,7 +1,7 @@
 {
   "name": "vim",
   "display_name": "Vim",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Vim emulation: modes, motions, operators, text objects (also tags), registers (also the system clipboard), visual (also block) mode, search, the : command line, marks, jumps, macros, key mappings and a vimrc, surround (ys / cs / ds) and commentary (gc), :make / :grep with the quickfix list, insert-mode Ctrl keys, shell filters, split commands and moving between tab groups; remembers registers, histories and file marks between sessions.",
   "author": "Piotr Stankiewicz",
   "entry": "main:activate",

@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Changed
 - Needs editor **0.11.0** (was 0.5.0): the plugin declares `"api": 2` and moves to the new
   Plugin API spellings, so it no longer loads on older editors; use the previous release there.
@@ -168,6 +170,7 @@ Needs Untitled 3000 0.5.0 (plugin API 1.3); on 0.3.0 / 0.4.0 stay on 0.3.0.
   (`handle_keys`). On macOS, Vim's Ctrl is the physical Control key.
 - Commands **Vim: Toggle Emulation**, **Vim: Show Key Log**, **Vim: Diagnose**.
 
+[0.6.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/vim/v0.6.0
 [0.5.1]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/vim/v0.5.1
 [0.5.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/vim/v0.5.0
 [0.3.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/vim/v0.3.0
