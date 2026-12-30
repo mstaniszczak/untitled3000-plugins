@@ -5,7 +5,8 @@
   "description": "6502 assembly and C (cc65) for the Commodore 64: colours, cycle counts in the gutter, hovers with opcodes, the C64's memory map and the cc65 library, completion; build with ACME, 64tass, KickAssembler, ca65 or cc65, run and debug in VICE (breakpoints with conditions and hit counts, watchpoints, stepping by instructions or C lines, registers, a memory editor, disassembly, C variables, the C64's screen and VIC state, cycle counts), the 6502 code of a C file with cycles per C line, Commodore BASIC V2 (.bas, and structured BASIC .sbas without line numbers: tokenized without tools, renumbering, debugging on BASIC lines with the variables), a sprite editor, a charset editor, a PETSCII screen editor and .d64 disk images.",
   "author": "Piotr Stankiewicz",
   "entry": "main:activate",
-  "min_editor_version": "0.5.0",
+  "api": 2,
+  "min_editor_version": "0.11.0",
   "activation": [
     "on_startup"
   ],

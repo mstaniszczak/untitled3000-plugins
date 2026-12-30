@@ -18,8 +18,8 @@ from conftest import pump
 from untitled3000 import api
 
 pytestmark = pytest.mark.skipif(
-    not hasattr(api.PluginContext, "diagnostics"),
-    reason="c64_asm needs plugin API 1.3 (editor 0.5.0)",
+    not hasattr(api, "PluginApiDeprecationWarning"),
+    reason='c64_asm declares "api": 2 and needs editor 0.11.0',
 )
 
 PLUGIN_SRC = Path(__file__).resolve().parent.parent / "c64_asm"
@@ -140,8 +140,8 @@ def test_debug_in_vice(frame: Any, tmp_path: Path) -> None:
     assert keys.feed("f9", focused(frame)).binding.command == "c64_asm.toggle_breakpoint"  # type: ignore[union-attr]
     plugin = sys.modules["u3k_plugins.c64_asm.main"].PLUGIN
     posted: list[Any] = []
-    real = plugin.debugger.pane.post
-    plugin.debugger.pane.post = lambda msg: (posted.append(msg), real(msg))
+    real = plugin.debugger.post  # the plugin's own method (a facade looks up at call time)
+    plugin.debugger.post = lambda msg: (posted.append(msg), real(msg))
     view.GotoLine(6)  # sub     lda #1
     assert frame.run_command("c64_asm.toggle_breakpoint")
     # the breakpoint is a dot in the plugin gutter column, not a highlight slot
@@ -217,8 +217,8 @@ def test_build_and_debug_c(frame: Any, tmp_path: Path) -> None:
     hover = plugin.c.hover(api_view, C_MAIN.index("bordercolor") + 2)
     assert hover is not None and "$D020" in hover.markdown
     posted: list[Any] = []
-    real = plugin.debugger.pane.post
-    plugin.debugger.pane.post = lambda msg: (posted.append(msg), real(msg))
+    real = plugin.debugger.post  # the plugin's own method (a facade looks up at call time)
+    plugin.debugger.post = lambda msg: (posted.append(msg), real(msg))
     view.GotoLine(12)  # line 13: bump();
     assert frame.run_command("c64_asm.toggle_breakpoint")
     assert frame.run_command("c64_asm.debug")
@@ -363,8 +363,8 @@ def test_a_ca65_file(frame: Any, tmp_path: Path) -> None:
     if not shutil.which("x64sc"):
         return
     posted: list[Any] = []
-    real = plugin.debugger.pane.post
-    plugin.debugger.pane.post = lambda msg: (posted.append(msg), real(msg))
+    real = plugin.debugger.post  # the plugin's own method (a facade looks up at call time)
+    plugin.debugger.post = lambda msg: (posted.append(msg), real(msg))
     view.GotoLine(8)  # line 9: ":       inc count"
     assert frame.run_command("c64_asm.toggle_breakpoint")
     assert frame.run_command("c64_asm.debug")
@@ -456,8 +456,8 @@ def test_a_structured_basic_file(frame: Any, tmp_path: Path) -> None:
     if not shutil.which("x64sc"):
         return
     posted: list[Any] = []
-    real = plugin.debugger.pane.post
-    plugin.debugger.pane.post = lambda msg: (posted.append(msg), real(msg))
+    real = plugin.debugger.post  # the plugin's own method (a facade looks up at call time)
+    plugin.debugger.post = lambda msg: (posted.append(msg), real(msg))
     view.GotoLine(9)  # line 10: "goto done", BASIC line 40
     assert frame.run_command("c64_asm.toggle_breakpoint")
     assert frame.run_command("c64_asm.debug")
@@ -507,8 +507,8 @@ def test_watchpoints_and_the_screen(frame: Any, tmp_path: Path) -> None:
     plugin = sys.modules["u3k_plugins.c64_asm.main"].PLUGIN
     d = plugin.debugger
     posted: list[Any] = []
-    real = d.pane.post
-    d.pane.post = lambda msg: (posted.append(msg), real(msg))
+    real = d.post  # the plugin's own method, not the facade's (see above)
+    d.post = lambda msg: (posted.append(msg), real(msg))
     d.from_pane({"kind": "watch_add", "text": "$D020", "ops": "w"})
     d.from_pane({"kind": "watch_add", "text": "$D020-", "ops": "w"})
     d.from_pane({"kind": "watch_add", "text": ["$D020"], "ops": "w"})

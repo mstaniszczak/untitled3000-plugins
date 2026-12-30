@@ -263,6 +263,8 @@ class FakeWindow(api.Window):
         self.statuses: list[str] = []
         self.errors: list[str] = []
         self._views: list[api.View] = []
+        self.open_error: BaseException | None = None  # set: open_file's Pending fails with it
+        self.open_calls: list[Path] = []
 
     @property
     def project_root(self) -> Path | None:
@@ -281,8 +283,13 @@ class FakeWindow(api.Window):
         line: int | None = None,
         column: int = 0,
         then: Callable[[api.View], None] | None = None,
-    ) -> None:
-        raise NotImplementedError
+    ) -> Any:  # the API's Pending[View]; the test windows that implement it return None
+        self.open_calls.append(Path(path))
+        if self.open_error is None:
+            raise NotImplementedError
+        pending: FakePending[api.View] = FakePending()
+        pending.fail(self.open_error)
+        return pending
 
     def new_file(
         self,
@@ -821,11 +828,13 @@ class FakeContext(api.PluginContext):
         participant: api.SaveParticipant,
         *,
         order: int = 100,
+        syntaxes: Sequence[str] | None = None,
         languages: Sequence[str] | None = None,
         timeout: float | None = None,
     ) -> api.Disposable:
+        chosen = syntaxes if syntaxes is not None else languages
         entry = Participant(
-            self._name, participant, order, tuple(languages) if languages else None, timeout
+            self._name, participant, order, tuple(chosen) if chosen else None, timeout
         )
         chain = self.chain
         chain.participants.append(entry)

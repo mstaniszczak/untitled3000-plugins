@@ -193,6 +193,7 @@ class Debugger:
         self.errors: dict[str, str] = {}  # point id → what VICE refused
         self.screen_tab = False  # the pane shows the Screen tab: draw it at each stop
         self.session: Session | None = None
+        self.pc_missing: set[str] = set()  # sources already reported as not openable
         self.memory_start = 0x0400
         self._backend: api.Backend | None = None
         self.pane = self.ctx.web_pane(PANE)
@@ -950,7 +951,14 @@ class Debugger:
             view.activate()
             mark(view)
         else:
-            window.open_file(path, line=line - 1, then=mark)
+            window.open_file(path, line=line - 1).then(mark, lambda err: self.pc_failed(path, err))
+
+    def pc_failed(self, path: Path, err: BaseException) -> None:
+        """The source of a stop could not be opened: said once per file and session."""
+        key = norm_path(path)
+        if key not in self.pc_missing:
+            self.pc_missing.add(key)
+            self.ctx.log.warning(f"debugger: cannot show {path}: {err}")
 
     def clear_pc(self) -> None:
         window = self.ctx.window
@@ -968,6 +976,7 @@ class Debugger:
 
     def end(self) -> None:
         session, self.session = self.session, None
+        self.pc_missing.clear()
         if session is not None and session.vice.poll() is None:
             session.vice.terminate()
         self.ctx.set_context("c64_asm.debugging", False)

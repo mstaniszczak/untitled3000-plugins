@@ -92,8 +92,8 @@ Inside the distribution the lookup is `tool_path`, then the project interpreter,
 
 ## Format on save
 
-Needs **Untitled 3000 0.3.0** or newer (plugin API 1.1, save participants). It is **off by
-default**; switch it on in `settings.jsonc`:
+Needs **Untitled 3000 0.11.0** or newer (the plugin declares `"api": 2`; save participants came
+with 0.3.0). It is **off by default**; switch it on in `settings.jsonc`:
 
 ```jsonc
 "black_format": { "on_save": true }
@@ -116,8 +116,8 @@ or for one project in its `.untitled/project.json`:
   (`plugins.save_budget_ms`, 10 s for all participants of one save, less while closing)
   applies too.
 
-Editors before 0.3.0 refuse this version (`min_editor_version`); use black_format 0.1.0
-there (its command works).
+Editors before 0.11.0 refuse this version (`min_editor_version`); on editors 0.3.0 to 0.10.x use
+black_format 0.3.0, before 0.3.0 use black_format 0.1.0 (its command works).
 
 ## Notes
 

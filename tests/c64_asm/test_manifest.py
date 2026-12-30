@@ -15,7 +15,8 @@ FOLDER = Path(__file__).resolve().parents[2] / "c64_asm"
 def test_editor_accepts_the_plugin_folder() -> None:
     editor = version("untitled3000")
     m = validate_plugin_dir(FOLDER, editor_version=editor, expected_name="c64_asm")
-    assert m.warnings == () and m.activates_on_startup() and m.min_editor_version == "0.5.0"
+    assert m.warnings == () and m.activates_on_startup()
+    assert m.min_editor_version == "0.11.0" and m.api_major == 2
     assert [str(f) for f in scan_plugin(FOLDER)] == []
 
 

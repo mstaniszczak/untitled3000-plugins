@@ -444,7 +444,10 @@ class VimPlugin:
             if message:  # switching tabs cleared it (:cnext, :make)
                 window.status_message(message)
 
-        window.open_file(Path(key), then=arrived)
+        def failed(err: BaseException) -> None:
+            window.status_message(f"E484: Can't open file {key} ({err})")
+
+        window.open_file(Path(key)).then(arrived, failed)
 
     def run_commands(self, eff: Effects) -> None:
         for cid in eff.commands:
