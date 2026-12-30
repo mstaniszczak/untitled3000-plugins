@@ -6,6 +6,8 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Changed
 - Needs editor **0.11.0** (was 0.5.0): the plugin declares `"api": 2` and moves to the new
   Plugin API spellings, so it no longer loads on older editors; use the previous release there.
@@ -350,6 +352,7 @@ The first version. Needs Untitled 3000 0.5.0 (plugin API 1.3).
   1.60.3243, VICE 3.10, macOS only), where the Windows VICE zip has `x64sc` / `c1541`, and
   a note that building untrusted sources runs code (KickAssembler's Java plugins).
 
+[0.5.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/c64_asm/v0.5.0
 [0.4.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/c64_asm/v0.4.0
 [0.3.0]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/c64_asm/v0.3.0
 [0.2.1]: https://github.com/mstaniszczak/untitled3000-plugins/releases/tag/c64_asm/v0.2.1
